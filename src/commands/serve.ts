@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
@@ -362,7 +362,7 @@ export async function cmdServe(opts: {
             raw.channel ?? "web",
           );
           msg = {
-            id: (raw.id as string) ?? crypto.randomUUID(),
+            id: (raw.id as string) ?? randomUUID(),
             channel: channelResult.success ? channelResult.data : "web",
             from:
               (raw.from as string) ??

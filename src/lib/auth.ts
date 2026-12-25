@@ -197,6 +197,9 @@ export async function login(options?: LoginOptions): Promise<AuthSession> {
 
   const authorizeUrl = `${config.frontendApi}${config.authorizeEndpoint}?${authorizeParams.toString()}`;
 
+  // stderr, because stdout carries the MCP protocol when auth_login runs this
+  console.error(`If the browser does not open, visit: ${authorizeUrl}`);
+
   // Start OAuth flow (opens browser, waits for callback)
   const result = await startOAuthFlow({
     authorizeUrl,
@@ -563,6 +566,17 @@ export interface AutoProvisionOptions {
 export async function autoProvision(
   options: AutoProvisionOptions,
 ): Promise<AutoProvisionResult> {
+  // One run at a time: two at once would both pass the saved-account check and buy twice
+  const run = provisionQueue.then(() => provisionChannels(options));
+  provisionQueue = run.catch(() => undefined);
+  return run;
+}
+
+let provisionQueue: Promise<unknown> = Promise.resolve();
+
+async function provisionChannels(
+  options: AutoProvisionOptions,
+): Promise<AutoProvisionResult> {
   const channels: Array<{
     channel: string;
     provisioned: boolean;
@@ -572,12 +586,26 @@ export async function autoProvision(
   let emailResult: AutoProvisionResult["email"];
   let phoneResult: AutoProvisionResult["phone"];
 
-  // 1. Email via AgentMail
-  if (!options.skipEmail && options.agentMailApiKey) {
+  // 1. Email via AgentMail: never create a second inbox once one is saved
+  if (!options.skipEmail && (await getCredential("email", "inbox_id"))) {
+    channels.push({
+      channel: "email",
+      provisioned: false,
+      error: "An AgentMail inbox is already saved; no new inbox was created",
+    });
+  } else if (!options.skipEmail && options.agentMailApiKey) {
     try {
       const inbox = await createAgentMailInbox(
         options.agentMailApiKey,
         options.agentName,
+      );
+      // The AgentMail adapter reads these three keys
+      await saveCredential("email", "inbox_id", inbox.id);
+      await saveCredential("email", "email_address", inbox.address);
+      await saveCredential(
+        "email",
+        "agentmail_api_key",
+        options.agentMailApiKey,
       );
       emailResult = {
         ok: true,

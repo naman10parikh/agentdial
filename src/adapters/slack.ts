@@ -33,12 +33,21 @@ type WClient = {
       channel: string;
       text: string;
       blocks?: unknown[];
+      thread_ts?: string;
     }): Promise<{ ok: boolean }>;
   };
 };
+/** The message subtypes a person writes. The others are Slack's own notices, such as channel_join. */
+const PERSON_SUBTYPES: ReadonlySet<string> = new Set([
+  "file_share",
+  "me_message",
+  "thread_broadcast",
+]);
+
 type SlackEvent = {
   event?: {
     type: string;
+    subtype?: string;
     text?: string;
     user?: string;
     channel?: string;
@@ -51,6 +60,7 @@ type SlackEvent = {
 };
 
 function buildBlocks(
+  text: string,
   cards?: RichCard[],
   actions?: Action[],
 ): unknown[] | undefined {
@@ -72,19 +82,29 @@ function buildBlocks(
           image_url: c.imageUrl,
           alt_text: c.title,
         });
+      if (c.actions?.length) blocks.push(buttonRow(c.actions));
     }
   }
-  if (actions?.length) {
-    blocks.push({
-      type: "actions",
-      elements: actions.map((a) => ({
-        type: "button",
-        text: { type: "plain_text", text: a.label },
-        ...(a.type === "url" ? { url: a.value } : { value: a.value }),
-      })),
-    });
-  }
-  return blocks.length ? blocks : undefined;
+  if (actions?.length) blocks.push(buttonRow(actions));
+  if (!blocks.length) return undefined;
+  // With blocks, Slack uses `text` only for notifications, so the reply goes in as
+  // sections too. A section holds at most 3000 characters.
+  const sections = (text.match(/[\s\S]{1,3000}/g) ?? []).map((t) => ({
+    type: "section",
+    text: { type: "mrkdwn", text: t },
+  }));
+  return [...sections, ...blocks];
+}
+
+function buttonRow(actions: Action[]): unknown {
+  return {
+    type: "actions",
+    elements: actions.map((a) => ({
+      type: "button",
+      text: { type: "plain_text", text: a.label },
+      ...(a.type === "url" ? { url: a.value } : { value: a.value }),
+    })),
+  };
 }
 
 export class SlackAdapter implements ChannelAdapter {
@@ -163,6 +183,7 @@ export class SlackAdapter implements ChannelAdapter {
       if (
         !evt ||
         evt.type !== "message" ||
+        (evt.subtype && !PERSON_SUBTYPES.has(evt.subtype)) ||
         evt.bot_id ||
         !evt.text ||
         !this.messageHandler
@@ -187,7 +208,8 @@ export class SlackAdapter implements ChannelAdapter {
       };
       this.messageHandler(msg)
         .then((res) => {
-          if (evt.channel) this.send(evt.channel, res).catch(() => {});
+          if (evt.channel)
+            this.send(evt.channel, res, evt.thread_ts).catch(() => {});
         })
         .catch(() => {});
     });
@@ -205,12 +227,17 @@ export class SlackAdapter implements ChannelAdapter {
     this.connectedAt = null;
   }
 
-  async send(to: string, response: GatewayResponse): Promise<void> {
+  async send(
+    to: string,
+    response: GatewayResponse,
+    threadTs?: string,
+  ): Promise<void> {
     if (!this.webClient) throw new Error("Not connected");
     await this.webClient.chat.postMessage({
       channel: to,
       text: response.text,
-      blocks: buildBlocks(response.cards, response.actions),
+      ...(threadTs ? { thread_ts: threadTs } : {}),
+      blocks: buildBlocks(response.text, response.cards, response.actions),
     });
   }
 

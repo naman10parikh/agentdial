@@ -135,12 +135,15 @@ export async function buyTwilioNumber(
 
   const params = new URLSearchParams({
     PhoneNumber: phoneNumber,
-    SmsUrl: smsWebhook,
-    SmsMethod: "POST",
-    VoiceUrl: voiceWebhook,
-    VoiceMethod: "POST",
     FriendlyName: "agentdial",
   });
+  // Twilio refuses a URL with no host. With no base yet, `serve --tunnel` sets both later
+  if (webhookBaseUrl) {
+    params.set("SmsUrl", smsWebhook);
+    params.set("SmsMethod", "POST");
+    params.set("VoiceUrl", voiceWebhook);
+    params.set("VoiceMethod", "POST");
+  }
 
   const url = `${TWILIO_API_BASE}${sid}/IncomingPhoneNumbers.json`;
   const res = await fetch(url, {

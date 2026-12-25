@@ -291,7 +291,34 @@ let gatewayPort: number | null = null;
 
 // ── Tool Handlers ──
 
+/** Tools that share the saved files or the gateway: they run one at a time, in order. */
+const QUEUED_TOOLS: ReadonlySet<string> = new Set([
+  "identity_status",
+  "identity_setup",
+  "channel_add",
+  "channel_remove",
+  "channel_test",
+  "channel_list",
+  "gateway_start",
+  "gateway_stop",
+  "recipe_run",
+  "auth_logout",
+  "auth_provision",
+]);
+let lastQueued: Promise<unknown> = Promise.resolve();
+
 export async function handleToolCall(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<ToolResult> {
+  if (!QUEUED_TOOLS.has(name)) return runTool(name, args);
+  // runTool never rejects, so one failed call does not stop the next
+  const run = lastQueued.then(() => runTool(name, args));
+  lastQueued = run;
+  return run;
+}
+
+async function runTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<ToolResult> {
@@ -448,6 +475,15 @@ async function handleChannelAdd(
 ): Promise<ToolResult> {
   const channel = validateChannel(args["channel"]);
   const creds = (args["credentials"] as Record<string, string>) ?? {};
+  if (
+    typeof creds !== "object" ||
+    Array.isArray(creds) ||
+    Object.values(creds).some((value) => typeof value !== "string")
+  ) {
+    throw new Error(
+      "credentials must be an object with text values, e.g. {bot_token: '...'}. Nothing was saved.",
+    );
+  }
 
   if (PLANNED_CHANNELS.has(channel)) {
     return text(
@@ -492,7 +528,8 @@ async function handleChannelRemove(
   const config = await loadConfig();
   const channels = config.channels ?? {};
 
-  if (!channels[channel]) {
+  // The gateway runs a channel with saved credentials unless it is saved as disabled
+  if (!channels[channel] && (await listCredentials(channel)).length === 0) {
     return text(`Channel ${channel} is not configured.`);
   }
 
@@ -545,7 +582,8 @@ async function handleChannelList(): Promise<ToolResult> {
 
   const rows = SUPPORTED_CHANNELS.map((ch) => {
     const isConfigured = configured.includes(ch);
-    const isEnabled = channelConfigs[ch]?.enabled ?? false;
+    // The gateway runs a configured channel unless it is saved as disabled
+    const isEnabled = channelConfigs[ch]?.enabled ?? isConfigured;
     const isFree = FREE_CHANNELS.has(ch);
     const status = PLANNED_CHANNELS.has(ch)
       ? "planned"
@@ -646,6 +684,15 @@ async function handleGatewayStart(
           }
           const raw = JSON.parse(body) as Record<string, unknown>;
           const msg = normalizeMessage(raw, chResult.data);
+          // A sticker or a group notice has no text, so there is nothing to ask the agent
+          if (!msg.text.trim()) {
+            // Telegram repeats an update until it gets a 2xx
+            res.writeHead(chResult.data === "telegram" ? 200 : 400, {
+              "Content-Type": "application/json",
+            });
+            res.end(JSON.stringify({ error: "Message text is required" }));
+            return;
+          }
           const response = await routeMessage(msg, finalAgentUrl);
           const formatted = formatResponse(response, chResult.data);
           res.writeHead(200, { "Content-Type": "application/json" });
@@ -867,10 +914,10 @@ async function handleRecipeVerify(
 
   if (rawChannel) {
     const channel = validateChannel(rawChannel);
-    const { getRecipe } = await import("../recipes/index.js");
+    const { getRecipe, verifyRecipe } = await import("../recipes/index.js");
     const recipe = getRecipe(channel);
     if (!recipe) return text(`No recipe for channel: ${channel}`);
-    const result = await recipe.verify();
+    const result = await verifyRecipe(recipe);
     return text(JSON.stringify(result, null, 2));
   }
 

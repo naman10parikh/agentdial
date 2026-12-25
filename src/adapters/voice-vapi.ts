@@ -226,7 +226,8 @@ export class VapiVoiceAdapter implements ChannelAdapter {
       const gwMsg: GatewayMessage = {
         id: msg.call?.id ?? `vapi-${Date.now()}`,
         channel: "voice",
-        from: msg.call?.customer?.number ?? "unknown",
+        // A call with no number is its own sender, so callers never share a history
+        from: msg.call?.customer?.number ?? msg.call?.id ?? "unknown",
         text: lastMsg.content,
         timestamp: Date.now(),
         metadata: {
@@ -245,7 +246,7 @@ export class VapiVoiceAdapter implements ChannelAdapter {
       const gwMsg: GatewayMessage = {
         id: msg.call?.id ?? `vapi-fn-${Date.now()}`,
         channel: "voice",
-        from: msg.call?.customer?.number ?? "unknown",
+        from: msg.call?.customer?.number ?? msg.call?.id ?? "unknown",
         text: `[function-call] ${msg.functionCall.name}: ${JSON.stringify(msg.functionCall.parameters)}`,
         timestamp: Date.now(),
         metadata: {

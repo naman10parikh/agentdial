@@ -31,9 +31,19 @@ export async function writeIdentity(
 ): Promise<void> {
   const validated = IdentitySchema.parse(identity);
   const yaml = stringifyYaml(validated, { lineWidth: 0 });
-  const bodyContent = body ?? generateDefaultBody(validated);
+  const bodyContent =
+    body ?? ((await readBody(filePath)) || generateDefaultBody(validated));
   const content = `---\n${yaml}---\n\n${bodyContent}\n`;
   await writeFile(filePath, content, "utf-8");
+}
+
+/** The body already in the file. A caller that could not parse the frontmatter passes none. */
+async function readBody(filePath: string): Promise<string> {
+  if (!existsSync(filePath)) return "";
+  const raw = (await readFile(filePath, "utf-8"))
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n/g, "\n");
+  return raw.replace(FRONTMATTER_REGEX, "").trim();
 }
 
 export function validateIdentity(data: unknown): Identity {

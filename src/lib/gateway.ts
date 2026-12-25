@@ -84,6 +84,8 @@ export function normalizeMessage(
     text: String(text),
     timestamp,
     threadId: threadId ? String(threadId) : undefined,
+    metadata:
+      telegramChat?.id != null ? { chatId: telegramChat.id } : undefined,
   };
 
   return GatewayMessageSchema.parse(msg);
@@ -103,19 +105,47 @@ interface ChannelFormattedResponse {
   payload: Record<string, unknown>;
 }
 
+/** Twilio refuses a reply of 1600 characters or more. */
+const TWILIO_MAX_TEXT = 1599;
+
+/** Discord shows cards as embeds and voice has none; every other channel reads them as text. */
+function withCardText(
+  response: GatewayResponse,
+  channel: ChannelType,
+): GatewayResponse {
+  if (!response.cards?.length || channel === "discord" || channel === "voice") {
+    return response;
+  }
+  let text = response.text;
+  for (const card of response.cards) {
+    text += `\n\n${card.title}`;
+    if (card.description) text += `\n${card.description}`;
+  }
+  // Too many cards must not cost the reader the whole reply
+  if (
+    (channel === "sms" || channel === "whatsapp") &&
+    text.length > TWILIO_MAX_TEXT
+  ) {
+    text = text.slice(0, TWILIO_MAX_TEXT - 3) + "...";
+  }
+  return { ...response, text };
+}
+
 export function formatResponse(
   response: GatewayResponse,
   channel: ChannelType,
 ): ChannelFormattedResponse {
-  const validated = GatewayResponseSchema.parse(response);
+  const validated = withCardText(
+    GatewayResponseSchema.parse(response),
+    channel,
+  );
 
   switch (channel) {
     case "telegram":
       return {
         channel,
         payload: {
-          text: validated.text,
-          parse_mode: "Markdown",
+          ...telegramText(validated.text),
           reply_markup: validated.actions
             ? {
                 inline_keyboard: [
@@ -171,6 +201,27 @@ export function formatResponse(
         payload: { text: validated.text },
       };
   }
+}
+
+const TELEGRAM_MAX_TEXT = 4096;
+
+/** Every complete piece of Telegram's legacy Markdown: escapes, code, bold, italic, links. */
+const TELEGRAM_ENTITIES =
+  /\\[_*`[]|```[\s\S]*?```|`(?!``)[^`]*`|\*[^*]*\*|_[^_]*_|\[[^\]]*\](?:\([^)]*\))?/g;
+
+/**
+ * Telegram refuses a whole message that is too long or has an unclosed Markdown mark,
+ * and a webhook reply never hears about it. Cut the first, send the second as plain text.
+ */
+function telegramText(text: string): { text: string; parse_mode?: string } {
+  const fits =
+    text.length > TELEGRAM_MAX_TEXT
+      ? text
+          .slice(0, TELEGRAM_MAX_TEXT - 1)
+          .replace(/[\uD800-\uDBFF]$/, "") + "…"
+      : text;
+  const unclosed = /[_*`[]/.test(fits.replace(TELEGRAM_ENTITIES, ""));
+  return unclosed ? { text: fits } : { text: fits, parse_mode: "Markdown" };
 }
 
 // ── Route message to agent backend ──

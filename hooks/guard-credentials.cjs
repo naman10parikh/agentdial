@@ -21,7 +21,10 @@ function decide(tool, input) {
     return GUARDED.test(String(input?.file_path ?? "")) ? "a channel credential file" : null;
   }
   if (tool === "Grep") {
-    return /\.agentdial(\/|$)/.test(String(input?.path ?? "")) ? "a search of the AgentDial credential folder" : null;
+    // The folder can be named in the path or in the glob
+    return /\.agentdial(\/|$)/.test(String(input?.path ?? "")) || FOLDER.test(String(input?.glob ?? ""))
+      ? "a search of the AgentDial credential folder"
+      : null;
   }
   if (tool === "Bash") {
     const cmd = String(input?.command ?? "");

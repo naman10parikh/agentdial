@@ -5,7 +5,7 @@ import { stdin, stdout } from "node:process";
 import chalk from "chalk";
 import { parseIdentity, writeIdentity } from "../lib/identity.js";
 import { ensureConfigDir, loadConfig, updateConfig } from "../lib/config.js";
-import { listConfiguredChannels } from "../lib/credentials.js";
+import { getCredential } from "../lib/credentials.js";
 import {
   BuiltInAgent,
   saveAgentConfig,
@@ -195,10 +195,10 @@ export async function cmdQuickstart(opts: { file?: string }): Promise<void> {
     // ── Step 3: Free Channels ──
     heading("3/4  Connect channels (all free)");
 
-    const configured = await listConfiguredChannels();
-    const hasTelegram = configured.includes("telegram");
-    const hasDiscord = configured.includes("discord");
-    const hasSlack = configured.includes("slack");
+    // A credentials file can exist without its token, after a setup that stopped halfway
+    const hasTelegram = Boolean(await getCredential("telegram", "bot_token"));
+    const hasDiscord = Boolean(await getCredential("discord", "bot_token"));
+    const hasSlack = Boolean(await getCredential("slack", "bot_token"));
 
     // Telegram — default Y (free, 2 min)
     if (hasTelegram) {

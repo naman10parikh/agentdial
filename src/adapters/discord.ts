@@ -32,6 +32,8 @@ type DiscordIntents = {
 type DiscordMessage = {
   id: string;
   author: { bot: boolean; username: string; id: string };
+  /** True for a notice Discord wrote itself: a join, boost, pin or new thread. */
+  system?: boolean | null;
   content: string;
   channelId: string;
   guildId: string | null;
@@ -98,7 +100,9 @@ export class DiscordAdapter implements ChannelAdapter {
 
     this.client.on("messageCreate", (raw: unknown) => {
       const message = raw as DiscordMessage;
-      if (message.author.bot || !this.messageHandler) return;
+      if (message.author.bot || message.system || !this.messageHandler) return;
+      // No text and no file (a sticker, for example): nothing to answer
+      if (!message.content.trim() && !message.attachments.size) return;
       this.lastMessageAt = Date.now();
       const attachments = [...message.attachments.values()].map((a) => ({
         type: "file" as const,
@@ -156,7 +160,22 @@ export class DiscordAdapter implements ChannelAdapter {
 
   async test(): Promise<{ ok: boolean; error?: string }> {
     try {
-      if (!this.client?.isReady())
+      if (!this.client) {
+        // `channels test` never opens the socket, so check the token itself
+        const token =
+          this.token ?? (await getCredential("discord", "bot_token"));
+        if (!token) return { ok: false, error: "No bot token configured" };
+        const res = await fetch("https://discord.com/api/v10/users/@me", {
+          headers: { Authorization: `Bot ${token}` },
+        });
+        return res.ok
+          ? { ok: true, error: undefined }
+          : {
+              ok: false,
+              error: `Discord API returned ${String(res.status)}`,
+            };
+      }
+      if (!this.client.isReady())
         return { ok: false, error: "Bot not connected" };
       const tag = this.client.user?.tag ?? "unknown";
       const guilds = this.client.guilds.cache.size;

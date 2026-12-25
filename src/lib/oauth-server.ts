@@ -4,7 +4,7 @@
  */
 
 import { createServer, type Server } from "node:http";
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import { platform } from "node:os";
 import { URL } from "node:url";
 
@@ -31,7 +31,8 @@ const DEFAULT_SUCCESS_HTML = `
 
 function openBrowser(url: string): void {
   const cmd = platform() === "darwin" ? "open" : "xdg-open";
-  exec(`${cmd} "${url}"`, () => {
+  // No shell: the URL can hold characters a shell would run
+  execFile(cmd, [url], () => {
     /* intentionally silent — browser open is best-effort */
   });
 }
@@ -105,6 +106,10 @@ export async function startOAuthFlow(options: {
     });
 
     server.listen(port, () => {
+      // stderr, because stdout carries the MCP protocol when auth_login runs this
+      console.error(
+        `  If the browser doesn't open, visit: ${options.authorizeUrl}`,
+      );
       openBrowser(options.authorizeUrl);
     });
 

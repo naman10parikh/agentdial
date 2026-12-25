@@ -5,7 +5,9 @@ import {
   getCredential,
   listCredentials,
 } from "../lib/credentials.js";
+import { loadConfig, updateConfig } from "../lib/config.js";
 import { success, error, info, warn, heading, box } from "../lib/ui.js";
+import { validateTwilioAccount } from "../lib/provisioning.js";
 import { VOICE_PROVIDERS, type VoiceProvider } from "../adapters/voice.js";
 
 // ── Helpers ──
@@ -40,12 +42,19 @@ export async function cmdVoiceSetup(): Promise<void> {
     if (!token) token = await getCredential("sms", "authToken");
     if (!phone) phone = await getCredential("sms", "phoneNumber");
 
-    if (sid && token && phone) {
+    // Ask again only when Twilio refuses the saved values, not when it is busy or offline
+    const check =
+      sid && token && phone ? await validateTwilioAccount(sid, token) : null;
+    const refused =
+      check !== null && !check.ok && /^HTTP 40[134]:/.test(check.error);
+
+    if (sid && token && phone && !refused) {
       success(`Twilio credentials found (SID: ${sid.slice(0, 8)}...)`);
       success(`Phone: ${phone}`);
       info("Reusing existing Twilio credentials for voice.");
     } else {
-      info("No existing Twilio credentials found.");
+      if (refused) warn("Saved credentials are invalid. Re-entering...");
+      else info("No existing Twilio credentials found.");
       info("Enter your Twilio credentials (twilio.com/console):");
       console.log("");
 
@@ -103,8 +112,9 @@ export async function cmdVoiceSetup(): Promise<void> {
     } else {
       for (const key of selected.credentialKeys) {
         const existing = await getCredential("voice", key);
-        const prompt = `${key}:`;
-        const value = await ask(rl, prompt, existing ?? undefined);
+        // Never print the saved value: it is a secret
+        const prompt = existing ? `${key} (saved, Enter to keep):` : `${key}:`;
+        const value = (await ask(rl, prompt)) || existing;
 
         if (value) {
           await saveCredential("voice", key, value);
@@ -115,6 +125,11 @@ export async function cmdVoiceSetup(): Promise<void> {
       }
     }
 
+    // Serve refuses a channel saved as disabled, so turn voice on
+    const channels = { ...(await loadConfig()).channels };
+    channels.voice = { ...channels.voice, channel: "voice", enabled: true };
+    await updateConfig({ channels });
+
     // Summary
     console.log("");
     box(
@@ -124,7 +139,7 @@ export async function cmdVoiceSetup(): Promise<void> {
         `Provider: ${selected.name} (${selected.cost})`,
         "",
         "Webhook URL for Twilio console:",
-        "  https://YOUR_DOMAIN/api/voice/webhook",
+        "  https://YOUR_DOMAIN/webhook/voice",
         "",
         "Next steps:",
         "  agentdial voice test    -- validate credentials",

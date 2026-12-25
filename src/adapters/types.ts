@@ -129,7 +129,8 @@ export const IdentitySchema = z.object({
   version: z.string().default("1.0.0"),
   agent_url: z.string().optional(),
   channels: z.record(ChannelTypeSchema, IdentityChannelSchema).optional(),
-});
+  // Fields not read here, such as the spec's gateway section, must survive a rewrite of the file
+}).passthrough();
 
 export type Identity = z.infer<typeof IdentitySchema>;
 

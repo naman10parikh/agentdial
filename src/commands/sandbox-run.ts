@@ -16,9 +16,15 @@ export async function cmdSandboxRun(
   command: string,
   opts: { timeout?: string; template?: string; json?: boolean },
 ): Promise<void> {
-  const timeoutMs = opts.timeout ? parseInt(opts.timeout, 10) * 1000 : undefined;
+  const timeoutMs = opts.timeout ? Number(opts.timeout) * 1000 : undefined;
+  if (timeoutMs !== undefined && !(Number.isFinite(timeoutMs) && timeoutMs > 0)) {
+    error(`Invalid timeout: ${String(opts.timeout)}. Give a number of seconds above 0.`);
+    process.exitCode = 1;
+    return;
+  }
 
   if (!process.env["E2B_API_KEY"]) {
+    process.exitCode = 1;
     error("E2B_API_KEY is not set.");
     info("Add it to .env to run untrusted code in an isolated sandbox.");
     info("Get a key at https://e2b.dev/dashboard");
@@ -48,12 +54,16 @@ export async function cmdSandboxRun(
       },
     );
 
+    // A script that calls this must see the command's own failure
+    if (result.exitCode !== 0) process.exitCode = result.exitCode;
+
     if (opts.json) {
       console.log(JSON.stringify(result, null, 2));
       return;
     }
 
-    success(`sandbox ${result.sandboxId} — exit ${String(result.exitCode)} in ${String(result.durationMs)}ms`);
+    const report = result.exitCode === 0 ? success : error;
+    report(`sandbox ${result.sandboxId} — exit ${String(result.exitCode)} in ${String(result.durationMs)}ms`);
     console.log("");
     if (result.stdout.trim()) {
       info("stdout:");
@@ -66,6 +76,7 @@ export async function cmdSandboxRun(
     console.log("");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    process.exitCode = 1;
     error(`Sandbox run failed: ${msg}`);
   }
 }

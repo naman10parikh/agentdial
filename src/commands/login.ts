@@ -28,6 +28,8 @@ export interface LoginCommandOptions {
   skipProvision?: boolean;
   /** Override Clerk frontend API URL */
   clerkUrl?: string;
+  /** Override the OAuth client ID sent to Clerk */
+  clerkClientId?: string;
 }
 
 export async function cmdLogin(options?: LoginCommandOptions): Promise<void> {
@@ -52,6 +54,12 @@ export async function cmdLogin(options?: LoginCommandOptions): Promise<void> {
     const loginOpts: LoginOptions = {};
     if (options?.clerkUrl) {
       loginOpts.clerkConfig = { frontendApi: options.clerkUrl };
+    }
+    if (options?.clerkClientId) {
+      loginOpts.clerkConfig = {
+        ...loginOpts.clerkConfig,
+        publishableKey: options.clerkClientId,
+      };
     }
 
     const session = await login(loginOpts);
@@ -94,6 +102,7 @@ export async function cmdLogin(options?: LoginCommandOptions): Promise<void> {
     } else {
       error(`Login failed: ${msg}`);
     }
+    process.exitCode = 1;
   }
 }
 

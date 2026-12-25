@@ -2,14 +2,18 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import chalk from "chalk";
 import { ChannelTypeSchema } from "../adapters/types.js";
-import type { ChannelType } from "../adapters/types.js";
+import type { ChannelAdapter, ChannelType } from "../adapters/types.js";
 import {
   listCredentials,
   listConfiguredChannels,
   getCredential,
 } from "../lib/credentials.js";
 import { loadConfig, updateConfig } from "../lib/config.js";
-import { hasAdapter, getAdapter } from "../adapters/index.js";
+import {
+  hasAdapter,
+  getAdapter,
+  getAlternateAdapter,
+} from "../adapters/index.js";
 import { success, error, info, warn, heading, table } from "../lib/ui.js";
 import {
   SUPPORTED_CHANNELS,
@@ -38,6 +42,19 @@ function validateChannel(channel: string): ChannelType {
     process.exit(1);
   }
   return result.data;
+}
+
+/** The adapter the saved credentials belong to: email with only an AgentMail key is not SendGrid. */
+function adapterFor(channel: ChannelType, creds: string[]): ChannelAdapter {
+  const isAgentMail =
+    channel === "email" &&
+    creds.includes("agentmail_api_key") &&
+    !creds.includes("api_key") &&
+    !creds.includes("apiKey");
+  return (
+    (isAgentMail ? getAlternateAdapter(channel, "agentmail") : undefined) ??
+    getAdapter(channel)
+  );
 }
 
 // ── Commands ──
@@ -157,6 +174,7 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
     const creds = await listCredentials(channel);
     if (creds.length === 0) {
       error("No credentials configured. Run `agentdial channels add` first.");
+      process.exitCode = 1;
       return;
     }
 
@@ -165,7 +183,7 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
       return;
     }
 
-    const adapter = getAdapter(channel);
+    const adapter = adapterFor(channel, creds);
     try {
       // Load saved credentials from file to pass to setup
       const credentialMap: Record<string, string> = {};
@@ -185,11 +203,13 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
         error(
           `${CHANNEL_DISPLAY_NAMES[channel] ?? channel}: ${result.error ?? "test failed"}`,
         );
+        process.exitCode = 1;
       }
     } catch (err) {
       error(
         `${CHANNEL_DISPLAY_NAMES[channel] ?? channel}: ${err instanceof Error ? err.message : "unknown error"}`,
       );
+      process.exitCode = 1;
     }
     return;
   }
@@ -205,6 +225,7 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
   }
 
   const rows: { Channel: string; Status: string; Details: string }[] = [];
+  const failed: ChannelType[] = [];
 
   for (const ch of configured) {
     const displayName = CHANNEL_DISPLAY_NAMES[ch] ?? ch;
@@ -216,6 +237,7 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
         Status: chalk.yellow("no creds"),
         Details: "Run `agentdial channels add`",
       });
+      failed.push(ch);
       continue;
     }
 
@@ -228,7 +250,7 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
       continue;
     }
 
-    const adapter = getAdapter(ch);
+    const adapter = adapterFor(ch, creds);
     try {
       const credentialMap: Record<string, string> = {};
       for (const key of creds) {
@@ -253,6 +275,7 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
           Status: chalk.red("fail"),
           Details: result.error ?? "test failed",
         });
+        failed.push(ch);
       }
     } catch (err) {
       rows.push({
@@ -260,8 +283,15 @@ export async function cmdChannelTest(rawChannel?: string): Promise<void> {
         Status: chalk.red("error"),
         Details: err instanceof Error ? err.message : "unknown",
       });
+      failed.push(ch);
     }
   }
 
   table(["Channel", "Status", "Details"], rows);
+
+  // `channels remove` keeps the credentials, so a channel that is turned off does not fail the run
+  const { channels } = await loadConfig();
+  if (failed.some((ch) => channels?.[ch]?.enabled !== false)) {
+    process.exitCode = 1;
+  }
 }

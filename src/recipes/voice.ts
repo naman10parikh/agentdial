@@ -85,13 +85,23 @@ export const voiceRecipe: Recipe = {
   verify: async () => {
     const sid = await getCredential("voice", "account_sid");
     const token = await getCredential("voice", "auth_token");
-    const phone = await getCredential("voice", "phone_number");
+    // Same fallback as the voice adapter: voice can share the SMS number
+    const phone =
+      (await getCredential("voice", "phone_number")) ??
+      (await getCredential("sms", "phone_number"));
 
     if (!sid || !token) {
       return {
         ok: false,
         channel: "voice",
         error: "Missing account_sid or auth_token",
+      };
+    }
+    if (!phone) {
+      return {
+        ok: false,
+        channel: "voice",
+        error: "No phone_number configured",
       };
     }
 
@@ -112,7 +122,7 @@ export const voiceRecipe: Recipe = {
       return {
         ok: true,
         channel: "voice",
-        details: `Voice active${phone ? ` (${phone})` : ""}. TTS: ${hasTts ? "enhanced (custom provider)" : "Twilio built-in"}`,
+        details: `Voice active (${phone}). TTS: ${hasTts ? "enhanced (custom provider)" : "Twilio built-in"}`,
       };
     } catch (err) {
       return {

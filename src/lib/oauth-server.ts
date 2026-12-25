@@ -45,6 +45,7 @@ export async function startOAuthFlow(options: {
   const port = options.port ?? DEFAULT_PORT;
   const timeout = options.timeout ?? DEFAULT_TIMEOUT;
   const successHtml = options.successHtml ?? DEFAULT_SUCCESS_HTML;
+  const expectedState = new URL(options.authorizeUrl).searchParams.get("state");
 
   return new Promise<OAuthResult>((resolve, reject) => {
     let server: Server | null = null;
@@ -87,6 +88,13 @@ export async function startOAuthFlow(options: {
       if (!code) {
         res.writeHead(400, { "Content-Type": "text/html" });
         res.end("<h1>Missing authorization code</h1>");
+        return;
+      }
+
+      // A callback without the state we sent is not ours: refuse it and keep waiting
+      if (expectedState && state !== expectedState) {
+        res.writeHead(400, { "Content-Type": "text/html" });
+        res.end("<h1>State mismatch</h1>");
         return;
       }
 

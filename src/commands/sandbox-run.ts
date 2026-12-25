@@ -34,13 +34,18 @@ export async function cmdSandboxRun(
   try {
     // The run is wrapped in the observability spine so every sandbox execution
     // is timed and appended to logs/runs.jsonl (duration + ok/error outcome).
+    // The exit code is logged too: a command can fail without the run throwing.
+    const meta: Record<string, number> = {};
     const result = await withRunLog(
-      { kind: "cli", command: "sandbox-run" },
-      () =>
-        runInSandbox(command, {
+      { kind: "cli", command: "sandbox-run", meta },
+      async () => {
+        const run = await runInSandbox(command, {
           ...(timeoutMs !== undefined ? { timeoutMs } : {}),
           ...(opts.template ? { template: opts.template } : {}),
-        }),
+        });
+        meta["exitCode"] = run.exitCode;
+        return run;
+      },
     );
 
     if (opts.json) {

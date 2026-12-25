@@ -19,7 +19,7 @@
  * The E2B API key is read from `E2B_API_KEY` (this repo's `.env`); it is never
  * logged and never passed to the sandboxed program.
  */
-import { Sandbox } from "@e2b/sdk";
+import { CommandExitError, Sandbox } from "@e2b/sdk";
 
 /** Outcome of running one command inside an isolated sandbox. */
 export interface SandboxRunResult {
@@ -78,10 +78,16 @@ export async function runInSandbox(
     // Run the untrusted command INSIDE the sandbox. `commands.run` returns
     // stdout/stderr/exitCode; we don't throw on non-zero so the caller can see
     // the real exit code and stderr.
-    const res = await sandbox.commands.run(command, {
-      timeoutMs,
-      requestTimeoutMs: timeoutMs,
-    });
+    const res = await sandbox.commands
+      .run(command, {
+        timeoutMs,
+        requestTimeoutMs: timeoutMs,
+      })
+      .catch((err: unknown) => {
+        // The SDK throws on a non-zero exit; the error carries the full result
+        if (err instanceof CommandExitError) return err;
+        throw err;
+      });
     return {
       sandboxId: sandbox.sandboxId,
       exitCode: res.exitCode,

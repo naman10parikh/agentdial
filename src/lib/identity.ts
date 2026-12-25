@@ -4,7 +4,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { IdentitySchema } from "../adapters/types.js";
 import type { Identity } from "../adapters/types.js";
 
-const FRONTMATTER_REGEX = /^---\n([\s\S]*?)\n---/;
+const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---/;
 
 export async function parseIdentity(filePath: string): Promise<Identity> {
   if (!existsSync(filePath)) {

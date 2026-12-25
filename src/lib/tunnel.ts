@@ -6,7 +6,9 @@ interface TunnelResult {
   close: () => void;
 }
 
-const CLOUDFLARED_URL_REGEX = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
+// Not api.trycloudflare.com: cloudflared names that host when a tunnel request fails
+const CLOUDFLARED_URL_REGEX =
+  /https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/;
 const LOCALTUNNEL_URL_REGEX = /https:\/\/[a-z0-9-]+\.loca\.lt/;
 
 /**

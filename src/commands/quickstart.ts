@@ -4,12 +4,13 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import chalk from "chalk";
 import { parseIdentity, writeIdentity } from "../lib/identity.js";
-import { ensureConfigDir, saveConfig } from "../lib/config.js";
+import { ensureConfigDir, loadConfig, updateConfig } from "../lib/config.js";
 import { listConfiguredChannels } from "../lib/credentials.js";
 import {
   BuiltInAgent,
   saveAgentConfig,
   loadAgentConfig,
+  extractSystemPrompt,
 } from "../lib/built-in-agent.js";
 import { banner, success, info, error, warn, heading, box } from "../lib/ui.js";
 import {
@@ -17,7 +18,6 @@ import {
   CHANNEL_DISPLAY_NAMES,
   FREE_CHANNELS,
 } from "../lib/constants.js";
-import { AgentDialConfigSchema } from "../adapters/types.js";
 import type { ChannelType, Identity } from "../adapters/types.js";
 import {
   setupTelegramGuided,
@@ -248,9 +248,11 @@ export async function cmdQuickstart(opts: { file?: string }): Promise<void> {
     // ── Save Identity + Config ──
     heading("4/4  Launching");
 
-    const channelsMap: Record<string, { enabled: boolean }> = {};
+    const channelsMap: NonNullable<Identity["channels"]> = {
+      ...existingIdentity?.channels,
+    };
     for (const ch of enabledChannels) {
-      channelsMap[ch] = { enabled: true };
+      channelsMap[ch] = { ...channelsMap[ch], enabled: true };
     }
 
     const identity: Identity = {
@@ -260,13 +262,26 @@ export async function cmdQuickstart(opts: { file?: string }): Promise<void> {
       channels: channelsMap as Identity["channels"],
     };
 
-    await writeIdentity(identityPath, identity);
+    // The body is the agent's system prompt: keep it, and update only its title and tagline
+    const body = existingIdentity
+      ? (await extractSystemPrompt(identityPath))
+          .replace(`# ${existingIdentity.name}\n`, () => `# ${name}\n`)
+          .replace(`> ${existingIdentity.tagline}\n`, () => `> ${tagline}\n`)
+      : undefined;
+    await writeIdentity(identityPath, identity, body);
     success(`IDENTITY.md saved`);
 
-    const config = AgentDialConfigSchema.parse({
+    // Keep saved channels, port and log level; the built-in agent replaces any agent URL
+    // Serve refuses a channel saved as disabled, so turn on each one this run reports as configured
+    const savedChannels = { ...(await loadConfig()).channels };
+    for (const ch of enabledChannels) {
+      savedChannels[ch] = { ...savedChannels[ch], channel: ch, enabled: true };
+    }
+    await updateConfig({
       identityFile: identityPath,
+      agentUrl: undefined,
+      channels: savedChannels,
     });
-    await saveConfig(config);
     success("Config saved");
 
     // ── Summary ──

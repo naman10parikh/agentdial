@@ -38,9 +38,19 @@ export async function cmdVoiceSetup(): Promise<void> {
     let phone = await getCredential("voice", "phone_number");
 
     // Fall back to SMS credentials
-    if (!sid) sid = await getCredential("sms", "accountSid");
-    if (!token) token = await getCredential("sms", "authToken");
-    if (!phone) phone = await getCredential("sms", "phoneNumber");
+    const smsSid =
+      (await getCredential("sms", "account_sid")) ??
+      (await getCredential("sms", "accountSid"));
+    if (!sid) sid = smsSid;
+    if (!token)
+      token =
+        (await getCredential("sms", "auth_token")) ??
+        (await getCredential("sms", "authToken"));
+    // The SMS number belongs to the SMS account: do not save it with another one
+    if (!phone && sid === smsSid)
+      phone =
+        (await getCredential("sms", "phone_number")) ??
+        (await getCredential("sms", "phoneNumber"));
 
     // Ask again only when Twilio refuses the saved values, not when it is busy or offline
     const check =
@@ -157,9 +167,16 @@ export async function cmdVoiceSetup(): Promise<void> {
 export async function cmdVoiceTest(opts: { number?: string }): Promise<void> {
   heading("Voice Channel Test");
 
-  const sid = await getCredential("voice", "account_sid");
-  const token = await getCredential("voice", "auth_token");
-  const phone = await getCredential("voice", "phone_number");
+  // Same fallback as the voice adapter: voice can share the SMS account and number
+  const sid =
+    (await getCredential("voice", "account_sid")) ??
+    (await getCredential("sms", "account_sid"));
+  const token =
+    (await getCredential("voice", "auth_token")) ??
+    (await getCredential("sms", "auth_token"));
+  const phone =
+    (await getCredential("voice", "phone_number")) ??
+    (await getCredential("sms", "phone_number"));
   const provider = await getCredential("voice", "voice_provider");
 
   if (!sid || !token || !phone) {

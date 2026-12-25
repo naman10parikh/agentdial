@@ -140,6 +140,11 @@ describe("adapter.status()", () => {
 
     const adapters = getAllAdapters();
 
+    // Several status() methods call a real API even with no credentials, so block fetch.
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new Error("network blocked in tests"),
+    );
+
     for (const adapter of adapters) {
       const status = await adapter.status();
 

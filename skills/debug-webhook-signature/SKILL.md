@@ -23,10 +23,15 @@ Inbound traffic flows: platform → `/webhook/:channel` → `validateWebhook()` 
 - **Slack:** HMAC-SHA256 over `v0:{timestamp}:{rawBody}`, header `x-slack-signature`, plus a 5-min replay
   window on `x-slack-request-timestamp`. A clock skew or a re-read (consumed) body breaks this.
 - **Telegram:** constant-time compare of the `x-telegram-bot-api-secret-token` header to the stored
-  `webhook_secret`.
+  `webhook_secret`. `serve --tunnel` makes that secret if none is saved and registers it with Telegram. If you
+  register the webhook yourself, pass the same value as `secret_token`, or every message gets a 403.
+- **AgentMail (email):** Svix signature, headers `svix-id`, `svix-timestamp` and `svix-signature`, checked with
+  the stored `agentmail_webhook_secret`.
+- **Vapi (JSON to /webhook/voice):** the `x-vapi-secret` header must equal the stored `vapi_webhook_secret`.
+- **Anything else:** `Authorization: Bearer <token>` must equal `AGENTDIAL_GATEWAY_TOKEN`.
 
-Key rule: if NO credential is stored for the channel, `validateWebhook()` returns `false` (allow) — so a 403
-means a credential IS stored and the signature genuinely failed.
+Key rule: if NO secret is stored for a signed channel, `validateWebhook()` returns `true` (reject). So a 403 means
+the secret is missing or the signature failed. Rule out the missing secret first.
 
 ## Steps
 
@@ -43,8 +48,9 @@ means a credential IS stored and the signature genuinely failed.
    from `x-forwarded-host`. If your tunnel doesn't set these, the HMAC base string is wrong → false reject.
 4. **Check timestamp skew (Slack)** (model tier: sonnet): if the machine clock is off >5 min, replay protection
    rejects. Verify `x-slack-request-timestamp` is within the window.
-5. **Verify the secret matches** (model tier: none): confirm the stored credential equals the one configured in
-   the platform console (`~/.agentdial/credentials/<channel>.json`). A rotated token in the console but not
+5. **Verify the secret matches** (model tier: none): ask the person to confirm that the stored credential
+   equals the one in the platform console, or to save it again with `agentdial channels add <channel>` (it saves Twilio's token, but not Slack's `signing_secret` or Telegram's `webhook_secret`). Never
+   open `~/.agentdial/credentials/<channel>.json` from an agent session. A rotated token in the console but not
    locally is a silent mismatch.
 6. **Add a regression test** (model tier: sonnet): once root-caused, add a case to `src/__tests__/` that feeds a
    correctly-signed and an incorrectly-signed payload and asserts allow/reject — so it never regresses.

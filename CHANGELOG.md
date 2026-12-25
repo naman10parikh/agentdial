@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **The gateway refuses what it cannot check.** A webhook whose secret is not saved now gets a 403 instead of passing. AgentMail and Vapi webhooks are checked, and a JSON body no longer skips the check on `/webhook/voice`. `POST /message` needs the token in `AGENTDIAL_GATEWAY_TOKEN`, except for a direct call from the same machine when no token is set. `serve --tunnel` creates and registers Telegram's webhook secret. The MCP tool `gateway_start` makes the same checks and listens on 127.0.0.1 only.
+- **`send_message` says it does not deliver.** It returns `ok: false` and `delivered: false` with the formatted payload.
+- **`agent.json` is owner-only.** The file with the model API key is saved with 0600 permissions.
+- **The credential hook blocks scripts too.** Any shell command that names a guarded AgentDial file is denied.
 - **Planned channels are marked as planned.** `imessage` and `web` were listed as channels, but neither has an adapter. `channels list` and the MCP tool `channel_list` now show them as planned. `channels add` and `channel_add` enable nothing and save no credentials for them. `setup` no longer enables `web` by default, and the channel names in help text and errors carry "(planned)". A site can still reach the agent through the gateway's `POST /message`.
 
 ## 1.0.0 (2026-03-28)

@@ -138,7 +138,9 @@ const TOOLS = [
   {
     name: "gateway_start",
     description:
-      "Start the agentdial gateway HTTP server on a given port. Requires an agent_url to forward messages to.",
+      "Start the agentdial gateway HTTP server on a given port, on this machine only (127.0.0.1). " +
+      "Requires an agent_url to forward messages to. A webhook is refused unless its channel's secret is saved and matches. " +
+      "For Twilio SMS, WhatsApp and voice, and for Vapi, run `agentdial serve` instead.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -245,16 +247,16 @@ const TOOLS = [
   {
     name: "send_message",
     description:
-      "Send a text message to a specific recipient on a configured channel. " +
-      "The gateway forwards the message to the channel platform (Telegram, SMS, Discord, etc.) " +
-      "via the agent's configured credentials. This is the primary A2A-consumable tool: " +
-      "another agent calls send_message to deliver content through agentdial's identity layer.",
+      "Format a text message for a channel and return the payload. " +
+      "It does NOT deliver the message: nothing reaches the recipient, and the result says ok: false and delivered: false. " +
+      "With agent_url, the text goes to that agent backend first and its reply is formatted instead. " +
+      "To deliver, post the payload to the platform's own send API.",
     inputSchema: {
       type: "object" as const,
       properties: {
         channel: {
           type: "string",
-          description: `Channel to send through: ${channelNames()}`,
+          description: `Channel to format for: ${channelNames()}`,
         },
         to: {
           type: "string",
@@ -266,7 +268,7 @@ const TOOLS = [
         },
         text: {
           type: "string",
-          description: "Message text to send (required).",
+          description: "Message text to format (required).",
         },
         agent_url: {
           type: "string",
@@ -288,7 +290,7 @@ let gatewayPort: number | null = null;
 
 // ── Tool Handlers ──
 
-async function handleToolCall(
+export async function handleToolCall(
   name: string,
   args: Record<string, unknown>,
 ): Promise<ToolResult> {
@@ -574,6 +576,8 @@ async function handleGatewayStart(
   const { createServer } = await import("node:http");
   const { normalizeMessage, routeMessage, formatResponse } =
     await import("../lib/gateway.js");
+  const { validateWebhook, isTrustedCaller, UNTRUSTED_CALLER } =
+    await import("./serve.js");
   const { GatewayMessageSchema, ChannelTypeSchema: CTS } =
     await import("../adapters/types.js");
 
@@ -607,6 +611,13 @@ async function handleGatewayStart(
         }
         try {
           const body = await readBody(req);
+          if (await validateWebhook(chResult.data, req, body, port)) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({ error: "Forbidden: invalid webhook signature" }),
+            );
+            return;
+          }
           const raw = JSON.parse(body) as Record<string, unknown>;
           const msg = normalizeMessage(raw, chResult.data);
           const response = await routeMessage(msg, finalAgentUrl);
@@ -625,6 +636,11 @@ async function handleGatewayStart(
       }
 
       if (req.url === "/message" && req.method === "POST") {
+        if (!isTrustedCaller(req)) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: UNTRUSTED_CALLER }));
+          return;
+        }
         try {
           const body = await readBody(req);
           const msg = GatewayMessageSchema.parse(JSON.parse(body) as unknown);
@@ -646,7 +662,7 @@ async function handleGatewayStart(
       res.end(JSON.stringify({ error: "Not found" }));
     });
 
-    server.listen(port, () => {
+    server.listen(port, "127.0.0.1", () => {
       gatewayServer = server;
       gatewayPort = port;
       resolvePromise(
@@ -826,15 +842,12 @@ async function handleRecipeVerify(
 // ── send_message ──
 
 /**
- * Dispatch an outbound message through a configured channel.
- *
- * This is the primary tool that makes agentdial consumable by other agents
- * (A2A pattern): an orchestrator calls send_message, agentdial's identity layer
- * routes it through the correct platform adapter.
+ * Format an outbound message for a channel. Nothing is delivered: no adapter is
+ * called, so the result always says ok: false and delivered: false.
  *
  * When agent_url is provided the message is first routed through the agent
- * backend (like an inbound message would be), then the response is dispatched
- * to the recipient. When agent_url is omitted the text is sent directly.
+ * backend (like an inbound message would be) and the reply is formatted. When
+ * agent_url is omitted the text itself is formatted.
  */
 async function handleSendMessage(
   args: Record<string, unknown>,
@@ -874,13 +887,17 @@ async function handleSendMessage(
     return text(
       JSON.stringify(
         {
-          ok: true,
+          ok: false,
+          delivered: false,
           channel,
           to,
           dispatched_via: "agent_backend",
           agent_url: finalUrl,
           agent_response: agentResponse,
           formatted_payload: formatted.payload,
+          note:
+            "Not delivered. The agent backend replied; to deliver its reply, POST " +
+            "formatted_payload to the platform's send API.",
         },
         null,
         2,
@@ -888,7 +905,7 @@ async function handleSendMessage(
     );
   }
 
-  // Direct send (no agent backend): return the channel-formatted payload so
+  // No agent backend: return the channel-formatted payload, undelivered, so
   // the caller (or the gateway HTTP layer) can forward it to the platform.
   const directMsg = { text: text_ };
   const formatted = formatResponse(directMsg, channel);
@@ -896,13 +913,14 @@ async function handleSendMessage(
   return text(
     JSON.stringify(
       {
-        ok: true,
+        ok: false,
+        delivered: false,
         channel,
         to,
-        dispatched_via: "direct",
+        dispatched_via: "none",
         payload: formatted.payload,
         note:
-          "Payload is channel-formatted. To actually deliver, POST to the " +
+          "Not delivered. The payload is channel-formatted. To deliver it, POST to the " +
           "platform's send API with the configured credentials.",
       },
       null,

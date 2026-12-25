@@ -46,7 +46,8 @@ gateway carries every channel to the agent in one message format.
    ```
    The agent receives one JSON shape for every channel, a `GatewayMessage`
    (`{ id, channel, from, text, timestamp }`), and replies with `{ "text": "..." }`.
-5. **Prove it works.** `agentdial test -c telegram -m "hello"` sends a message through the pipeline.
+5. **Prove it works.** `agentdial test -c telegram -m "hello"` sends one message to the agent backend
+   and prints the reply. It does not touch Telegram.
    Then send a real message from a phone. A channel counts as reachable only after a real round trip.
 6. **Report reachability honestly.** `agentdial status --json` lists every channel. Mark each one as
    declared, configured, tested or reachable.

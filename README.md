@@ -184,9 +184,12 @@ AIP defines two primitives:
 ```
 
 Your agent backend is a plain HTTP endpoint. It receives a JSON `GatewayMessage` and returns
-`{ "text": "..." }`. That is the entire contract. Every inbound webhook is checked against its
-platform's signature (Twilio HMAC-SHA1, Slack HMAC-SHA256 with replay protection, Telegram secret token),
-and every dispatch is appended to a run log with its channel, duration and outcome.
+`{ "text": "..." }`. That is the entire contract. `agentdial serve` checks
+every webhook: Twilio HMAC-SHA1, Slack HMAC-SHA256 with replay protection, the Telegram secret token, AgentMail's
+Svix signature and Vapi's secret header. A webhook whose secret is not saved is refused. Requests with no platform
+signature, `POST /message` among them, need `Authorization: Bearer <token>` with the value of
+`AGENTDIAL_GATEWAY_TOKEN`; with no token set, only direct calls from the same machine are let in. Every message sent to your agent's URL is appended to a run log with its channel,
+duration and outcome.
 
 ### Channels
 
@@ -194,7 +197,7 @@ and every dispatch is appended to a run log with its channel, duration and outco
 | ----------------- | ----------- | ------ | -------------------------- |
 | Telegram Bot      | Free        | 2 min  | Bot token from @BotFather  |
 | Discord Bot       | Free        | 3 min  | Bot token + application ID |
-| Slack App         | Free        | 5 min  | Bot token + signing secret |
+| Slack App         | Free        | 5 min  | Bot token + app token      |
 | SMS (Twilio)      | ~$0.008/msg | 5 min  | Account SID + auth token   |
 | WhatsApp (Twilio) | ~$0.005/msg | 10 min | Account SID + auth token   |
 | Email (SendGrid)  | Free trial  | 3 min  | API key + verified sender  |
@@ -205,7 +208,8 @@ through Vapi.
 
 Two more channel names, `imessage` and `web`, are planned: neither has an adapter yet, so
 `channels add` enables nothing for them. A site can already reach the agent through the gateway's
-`POST /message`, whose default channel name is `web`.
+`POST /message`, whose default channel name is `web`. Set `AGENTDIAL_GATEWAY_TOKEN` for that, and call it from the
+site's server, so the token never reaches a browser.
 
 ### The IDENTITY.md spec
 
@@ -274,8 +278,8 @@ through Twilio.
 └── logs/                # Gateway logs
 ```
 
-Credentials never touch your project folder or git, and the plugin's hook stops an agent from reading
-them.
+Credentials never touch your project folder or git, and the plugin's hook blocks the common ways an agent
+could read them.
 
 ### Commands
 
@@ -295,7 +299,7 @@ CHANNELS
 
 VOICE
   agentdial voice setup                Configure Twilio voice
-  agentdial voice test -n <phone>      Test call
+  agentdial voice test                 Check the voice credentials; no call is placed
 
 GATEWAY
   agentdial serve                      Start gateway (port 3141)
@@ -308,8 +312,8 @@ STATUS
   agentdial status --json              Machine-readable output
 
 TEST
-  agentdial test                       Test full pipeline
-  agentdial test -c telegram -m "hi"   Test specific channel
+  agentdial test                       Send one message to your agent, print the reply
+  agentdial test -c telegram -m "hi"   Same, labelled as Telegram; no channel is used
 
 MCP
   agentdial mcp-serve                  Start as MCP server (also the agentdial-mcp bin)
@@ -325,7 +329,7 @@ The 16 MCP tools (`send_message`, `channel_add`, `identity_status` and the rest)
 ### Tests
 
 ```bash
-npm install && npm test    # 86 cases: identity parsing, gateway normalization, response formatting,
+npm install && npm test    # identity parsing, gateway normalization, response formatting,
                            # adapter compliance, Zod validation, and 21 behavioral evals
 npm run eval               # the behavioral evals alone
 ```

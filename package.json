@@ -17,7 +17,7 @@
     "eval": "vitest run eval",
     "improve": "node scripts/improve.mjs",
     "test:watch": "vitest",
-    "prepublishOnly": "pnpm build && pnpm test"
+    "prepublishOnly": "npm run build && npm test"
   },
   "files": [
     "dist/",

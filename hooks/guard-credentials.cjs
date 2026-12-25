@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * guard-credentials: a PreToolUse hook for Read, Edit, Write and Bash.
+ * guard-credentials: a PreToolUse hook for Read, Edit, Write, Grep and Bash.
  *
  * AgentDial keeps every channel's credentials in ~/.agentdial/credentials/<channel>.json
  * and the login session in ~/.agentdial/auth.json. An agent never needs to read them:
@@ -10,16 +10,22 @@
  * Input: the hook JSON on stdin. Output: {} to allow, or a deny decision.
  * Test: echo '{"tool_name":"Read","tool_input":{"file_path":"~/.agentdial/auth.json"}}' | node hooks/guard-credentials.cjs
  */
-const GUARDED = /\.agentdial\/(credentials(\/|\b)|auth\.json)/;
-const READERS = /\b(cat|less|more|head|tail|bat|cp|mv|scp|rsync|base64|xxd|strings|grep|sed|awk|jq|open)\b/;
+const GUARDED = /\.agentdial\/(credentials(\/|\b)|(auth|agent)\.json)/;
+// Any program can read a file (node, python, a shell redirect), so for Bash the names alone are
+// enough, even when the folder and the file name are apart, as in path.join(home, ".agentdial", "auth.json").
+const FOLDER = /\.agentdial\b/;
+const FILES = /\b(credentials|(auth|agent)\.json)\b/;
 
 function decide(tool, input) {
   if (["Read", "Edit", "Write"].includes(tool)) {
     return GUARDED.test(String(input?.file_path ?? "")) ? "a channel credential file" : null;
   }
+  if (tool === "Grep") {
+    return /\.agentdial(\/|$)/.test(String(input?.path ?? "")) ? "a search of the AgentDial credential folder" : null;
+  }
   if (tool === "Bash") {
     const cmd = String(input?.command ?? "");
-    return GUARDED.test(cmd) && READERS.test(cmd) ? "a command that reads a channel credential file" : null;
+    return FOLDER.test(cmd) && FILES.test(cmd) ? "a command that names a channel credential file" : null;
   }
   return null;
 }

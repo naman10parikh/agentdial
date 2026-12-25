@@ -15,11 +15,11 @@ stored in `~/.agentdial/credentials/<channel>.json` — never in this repo.
 ## Develop
 
 ```bash
-pnpm install && pnpm build && pnpm test
+npm install && npm run build && npm test
 node dist/index.js --help
 ```
 
 ## Where the harness lives
 
 The agent-native harness formula (identity, memory, brain, skills, hooks, sub-agents, eval):
-see `CLAUDE.md` → "Harness components".
+see `AGENTS.md` → "Where the harness is" and "Where things live".

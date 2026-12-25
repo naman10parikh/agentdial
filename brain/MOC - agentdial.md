@@ -56,12 +56,12 @@ normalizing gateway. Every navigation note below links back here.
 | `identity/`   | This repo's own agent-harness identity (SOUL/BRAND/HEARTBEAT/MEMORY).            |
 | `memory/`     | Long-term memory layers.                                                         |
 | `brain/`      | This Obsidian knowledge graph (navigation layer; `obsidian` MCP vault).          |
-| `eval/`       | Eval + observer harness (seeded empty).                                          |
-| `skills/`     | Project-local skill extension point (seeded empty; active set in `.claude/`).    |
-| `hooks/`      | Project-local hook extension point (seeded empty; active set in `.claude/`).     |
+| `eval/`       | Behavioral evals and the accepted baseline.                                      |
+| `skills/`     | AgentDial's own four skills (maintainer skills are in `.claude/skills/`).        |
+| `hooks/`      | The plugin's credential hook (general safety hooks are in `.claude/hooks/`).     |
 | `tools/`      | Project-local tool extension point (seeded empty).                               |
 | `scripts/`    | Maintenance scripts (memory, doc-health, budget, auto-switch).                   |
-| `.claude/`    | Inherited harness: rules, skills, hooks, sub-agents, slash commands.             |
+| `.claude/`    | Maintainer harness: rules, skills, hooks, sub-agents, settings.                  |
 | `.github/`    | CI workflow.                                                                     |
 
 ## Related

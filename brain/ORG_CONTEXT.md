@@ -44,8 +44,8 @@ Code can manage channels directly.
 
 This repo is itself an agent-native harness: the maintainer is the co-founder, not an
 assistant. Act, don't ask; self-improve every session; test as a USER by actually running the
-CLI and exercising a channel — "it compiles" means nothing. The inherited rule set in
-`.claude/rules/` is glob-loaded every session and governs behavior.
+CLI and exercising a channel — "it compiles" means nothing. `.claude/rules/core.md` loads every
+session and governs behavior; the other rules load only for matching files.
 
 ## Related
 

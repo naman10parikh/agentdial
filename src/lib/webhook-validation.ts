@@ -78,6 +78,47 @@ export function validateSlackSignature(
   }
 }
 
+// ── Svix (AgentMail) ──
+
+/**
+ * Validate a Svix signature, the scheme AgentMail uses for its webhooks.
+ * Algorithm: HMAC-SHA256 of "{id}.{timestamp}.{rawBody}", keyed by the base64 part of
+ * the whsec_ secret. The header holds space-separated "v1,<base64>" entries.
+ * Rejects if timestamp is older than 5 minutes (replay prevention).
+ * @see https://docs.agentmail.to/webhook-verification
+ */
+export function validateSvixSignature(
+  secret: string,
+  id: string,
+  timestamp: string,
+  body: string,
+  signature: string,
+): boolean {
+  if (!secret || !id || !timestamp || !signature) return false;
+
+  const ts = parseInt(timestamp, 10);
+  if (isNaN(ts)) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - ts) > 300) return false;
+
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  if (key.length === 0) return false;
+  const computed = createHmac("sha256", key)
+    .update(`${id}.${timestamp}.${body}`)
+    .digest("base64");
+
+  return signature.split(" ").some((entry) => {
+    const [version, value] = entry.split(",", 2);
+    return version === "v1" && validateSharedSecret(computed, value ?? "");
+  });
+}
+
+// ── Shared secret (Vapi, gateway token) ──
+
+/** Constant-time compare of a secret the caller sent with the one we hold. */
+export function validateSharedSecret(expected: string, sent: string): boolean {
+  return validateTelegramSecret(expected, sent);
+}
+
 // ── Telegram ──
 
 /**

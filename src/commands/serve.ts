@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
@@ -17,11 +18,17 @@ import { startTunnel } from "../lib/tunnel.js";
 import { banner, heading, success, error, info, warn } from "../lib/ui.js";
 import { DEFAULT_IDENTITY_FILE } from "../lib/constants.js";
 import { GatewayMessageSchema, ChannelTypeSchema } from "../adapters/types.js";
-import { getCredential, listConfiguredChannels } from "../lib/credentials.js";
+import {
+  getCredential,
+  listConfiguredChannels,
+  saveCredential,
+} from "../lib/credentials.js";
 import {
   validateTwilioSignature,
   validateSlackSignature,
   validateTelegramSecret,
+  validateSharedSecret,
+  validateSvixSignature,
 } from "../lib/webhook-validation.js";
 import type {
   ChannelType,
@@ -191,26 +198,25 @@ export async function cmdServe(opts: {
           "application/x-www-form-urlencoded",
         );
 
-        // Detect alternate providers BEFORE Twilio signature validation.
-        // VAPI sends JSON to /webhook/voice; AgentMail sends JSON to /webhook/email.
-        // These don't use Twilio signatures and must be handled first.
-        const isAlternateProvider =
-          !isFormEncoded &&
-          ((channel === "voice" && rawBody.includes('"message"')) ||
-            (channel === "email" && rawBody.includes('"inbox_id"')));
-
-        // Webhook signature validation (skip for alternate JSON providers)
-        if (!isAlternateProvider) {
-          const rejected = await validateWebhook(channel, req, rawBody, port);
-          if (rejected) {
-            res.writeHead(403, { "Content-Type": "application/json" });
-            res.end(
-              JSON.stringify({
-                error: "Forbidden: invalid webhook signature",
-              }),
-            );
-            return;
-          }
+        // Every webhook is checked, whichever provider sent it
+        const rejected = await validateWebhook(
+          channel,
+          req,
+          rawBody,
+          port,
+          Boolean(opts.tunnel),
+        );
+        if (rejected) {
+          warn(
+            `${channel}: webhook rejected. Its secret is not saved or does not match.`,
+          );
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              error: "Forbidden: invalid webhook signature",
+            }),
+          );
+          return;
         }
         const raw: Record<string, unknown> = isFormEncoded
           ? parseFormParams(rawBody)
@@ -322,6 +328,11 @@ export async function cmdServe(opts: {
 
     // Gateway endpoint: POST /message
     if (req.url === "/message" && req.method === "POST") {
+      if (!isTrustedCaller(req, Boolean(opts.tunnel))) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: UNTRUSTED_CALLER }));
+        return;
+      }
       try {
         const body = await readBody(req);
         const raw = JSON.parse(body) as Record<string, unknown>;
@@ -351,7 +362,7 @@ export async function cmdServe(opts: {
             raw.channel ?? "web",
           );
           msg = {
-            id: (raw.id as string) ?? crypto.randomUUID(),
+            id: (raw.id as string) ?? randomUUID(),
             channel: channelResult.success ? channelResult.data : "web",
             from:
               (raw.from as string) ??
@@ -393,6 +404,11 @@ export async function cmdServe(opts: {
     info("  POST /message          — Send a normalized GatewayMessage");
     info("  POST /webhook/:channel — Channel-specific webhook");
     info("  GET  /health           — Health check");
+    if (opts.tunnel && !process.env["AGENTDIAL_GATEWAY_TOKEN"]) {
+      warn(
+        "POST /message is closed with --tunnel until AGENTDIAL_GATEWAY_TOKEN is set.",
+      );
+    }
 
     // Auto-connect WebSocket-based adapters (Discord, Slack)
     void connectWebSocketAdapters(getResponse);
@@ -526,21 +542,106 @@ function parseFormParams(body: string): Record<string, string> {
   }
 }
 
+export const UNTRUSTED_CALLER =
+  "Unauthorized: set AGENTDIAL_GATEWAY_TOKEN for the gateway and send it as 'Authorization: Bearer <token>'";
+
+const LOOPBACK_ADDRESSES: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "::1",
+  "::ffff:127.0.0.1",
+]);
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+]);
+
 /**
- * Validate incoming webhook signature. Returns true if the request should be REJECTED.
+ * Sign-in for requests that carry no platform signature. With AGENTDIAL_GATEWAY_TOKEN
+ * set, the caller must send it as a bearer token. Without it, only a direct call from
+ * this machine passes: not one through a tunnel or proxy, and not one from a web page.
  */
-async function validateWebhook(
+export function isTrustedCaller(
+  req: import("node:http").IncomingMessage,
+  tunnel = false,
+): boolean {
+  const headers = req.headers;
+  const token = process.env["AGENTDIAL_GATEWAY_TOKEN"];
+  if (token) {
+    const auth = headers.authorization ?? "";
+    return (
+      auth.startsWith("Bearer ") && validateSharedSecret(token, auth.slice(7))
+    );
+  }
+
+  if (tunnel) return false;
+  if (
+    headers.origin ||
+    headers["forwarded"] ||
+    headers["x-forwarded-for"] ||
+    headers["x-forwarded-host"] ||
+    headers["cf-connecting-ip"]
+  ) {
+    return false;
+  }
+  const host = (headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+  return (
+    LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? "") &&
+    LOOPBACK_HOSTS.has(host)
+  );
+}
+
+/**
+ * Validate an incoming webhook. Returns true if the request should be REJECTED.
+ * A signed channel with no saved secret is rejected. A request with no platform
+ * signature to check must come from a trusted caller.
+ */
+export async function validateWebhook(
   channel: ChannelType,
   req: import("node:http").IncomingMessage,
   rawBody: string,
   port: number,
+  tunnel = false,
 ): Promise<boolean> {
   const headers = req.headers;
 
+  // Vapi sends JSON to the voice webhook; Twilio always sends a form
+  if (
+    channel === "voice" &&
+    !(headers["content-type"] ?? "").includes(
+      "application/x-www-form-urlencoded",
+    )
+  ) {
+    const sent = headers["x-vapi-secret"];
+    if (typeof sent !== "string" || !sent) return !isTrustedCaller(req, tunnel);
+    const secret = await getCredential("voice", "vapi_webhook_secret");
+    return !secret || !validateSharedSecret(secret, sent);
+  }
+
+  // AgentMail signs its webhooks with Svix
+  if (channel === "email" && headers["svix-signature"]) {
+    const secret = await getCredential("email", "agentmail_webhook_secret");
+    return (
+      !secret ||
+      !validateSvixSignature(
+        secret,
+        String(headers["svix-id"] ?? ""),
+        String(headers["svix-timestamp"] ?? ""),
+        rawBody,
+        String(headers["svix-signature"]),
+      )
+    );
+  }
+
   // Twilio (SMS, WhatsApp, Voice)
   if (TWILIO_CHANNELS.has(channel)) {
-    const authToken = await getCredential(channel, "auth_token");
-    if (!authToken) return false;
+    // SMS setup also points the number's voice webhook here, on the same account
+    const authToken =
+      (await getCredential(channel, "auth_token")) ??
+      (channel === "voice"
+        ? await getCredential("sms", "auth_token")
+        : undefined);
+    if (!authToken) return true;
 
     const sig = headers["x-twilio-signature"];
     if (typeof sig !== "string") return true;
@@ -560,7 +661,7 @@ async function validateWebhook(
   // Slack
   if (channel === "slack") {
     const signingSecret = await getCredential("slack", "signing_secret");
-    if (!signingSecret) return false;
+    if (!signingSecret) return true;
 
     const sig = headers["x-slack-signature"];
     const ts = headers["x-slack-request-timestamp"];
@@ -572,7 +673,7 @@ async function validateWebhook(
   // Telegram
   if (channel === "telegram") {
     const secret = await getCredential("telegram", "webhook_secret");
-    if (!secret) return false;
+    if (!secret) return true;
 
     const headerSecret = headers["x-telegram-bot-api-secret-token"];
     if (typeof headerSecret !== "string") return true;
@@ -580,7 +681,8 @@ async function validateWebhook(
     return !validateTelegramSecret(secret, headerSecret);
   }
 
-  return false;
+  // No platform signature exists for this request
+  return !isTrustedCaller(req, tunnel);
 }
 
 /** Escape XML special characters for TwiML responses. */
@@ -624,8 +726,14 @@ async function autoRegisterWebhooks(tunnelUrl: string): Promise<void> {
         const token = await getCredential("telegram", "bot_token");
         if (!token) continue;
         const webhookUrl = `${tunnelUrl}/webhook/telegram`;
+        // Telegram sends this secret back with every update, so serve can check it
+        let secret = await getCredential("telegram", "webhook_secret");
+        if (!secret) {
+          secret = randomBytes(32).toString("hex");
+          await saveCredential("telegram", "webhook_secret", secret);
+        }
         const res = await fetch(
-          `https://api.telegram.org/bot${token}/setWebhook?url=${encodeURIComponent(webhookUrl)}`,
+          `https://api.telegram.org/bot${token}/setWebhook?url=${encodeURIComponent(webhookUrl)}&secret_token=${encodeURIComponent(secret)}`,
         );
         const data = (await res.json()) as {
           ok: boolean;

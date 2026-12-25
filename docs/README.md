@@ -52,7 +52,7 @@ The main flow is `agentdial serve`, which starts the gateway.
 3. It picks the agent. A `--agent-url` flag or a saved URL means proxy mode. Otherwise it starts the built-in agent from `~/.agentdial/agent.json`, or from an `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` variable. The body of `IDENTITY.md` becomes the built-in agent's system prompt.
 4. With `--tunnel`, [src/lib/tunnel.ts](../src/lib/tunnel.ts) opens a public URL through cloudflared or localtunnel. The gateway then registers its webhook with Telegram and Twilio for you.
 5. The server listens on port 3141 by default. It offers `POST /webhook/:channel`, `POST /message` and `GET /health`. If Discord or Slack tokens are saved, it also connects those bots over a socket.
-6. A webhook body may be up to 1 MB. If the channel's secret is saved, the Twilio, Slack or Telegram signature must match, or the request gets a 403.
+6. A webhook body may be up to 1 MB. The platform's signature or secret must match one you have saved, or the request gets a 403. `POST /message`, and any webhook with no platform signature, needs the token in `AGENTDIAL_GATEWAY_TOKEN`; with none set, only direct calls from the same machine are let in.
 7. `normalizeMessage` in [src/lib/gateway.ts](../src/lib/gateway.ts) turns the payload into a `GatewayMessage` with an id, channel, sender, text and time.
 8. In proxy mode, `routeMessage` posts that message to your agent and waits up to 30 seconds. [src/lib/run-log.ts](../src/lib/run-log.ts) appends the timing and outcome to `logs/runs.jsonl`.
 9. In built-in mode, [src/lib/built-in-agent.ts](../src/lib/built-in-agent.ts) answers instead. It keeps the last 20 exchanges per sender in memory.

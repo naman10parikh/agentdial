@@ -22,8 +22,8 @@ interface ChatMessage {
 const AGENT_CONFIG_FILE = join(CONFIG_DIR, "agent.json");
 
 const DEFAULT_MODELS: Record<string, string> = {
-  anthropic: "claude-sonnet-4-20250514",
-  openai: "gpt-4o",
+  anthropic: "claude-sonnet-5-6",
+  openai: "gpt-6-luna",
 };
 
 // ── Persistence ──
@@ -46,15 +46,16 @@ export async function loadAgentConfig(): Promise<AgentConfig | null> {
 }
 
 export async function saveAgentConfig(config: AgentConfig): Promise<void> {
-  const { writeFile, mkdir } = await import("node:fs/promises");
+  const { writeFile, mkdir, chmod } = await import("node:fs/promises");
   if (!existsSync(CONFIG_DIR)) {
     await mkdir(CONFIG_DIR, { recursive: true });
   }
-  await writeFile(
-    AGENT_CONFIG_FILE,
-    JSON.stringify(config, null, 2) + "\n",
-    "utf-8",
-  );
+  // It holds the model API key: owner-only from creation, and chmod for an older file
+  if (existsSync(AGENT_CONFIG_FILE)) await chmod(AGENT_CONFIG_FILE, 0o600);
+  await writeFile(AGENT_CONFIG_FILE, JSON.stringify(config, null, 2) + "\n", {
+    encoding: "utf-8",
+    mode: 0o600,
+  });
 }
 
 // ── Identity body extraction ──
@@ -85,7 +86,7 @@ export class BuiltInAgent {
       model:
         config.model ||
         DEFAULT_MODELS[config.provider] ||
-        "claude-sonnet-4-20250514",
+        DEFAULT_MODELS.anthropic,
       maxHistory: config.maxHistory ?? 20,
     };
   }
@@ -122,7 +123,8 @@ export class BuiltInAgent {
       },
       body: JSON.stringify({
         model: this.config.model,
-        max_tokens: 1024,
+        // Thinking tokens count toward this limit on current models
+        max_tokens: 4096,
         system: this.config.systemPrompt,
         messages: history.map((m) => ({ role: m.role, content: m.content })),
       }),
@@ -211,7 +213,8 @@ export class BuiltInAgent {
         body: JSON.stringify({
           model: DEFAULT_MODELS.openai,
           messages: [{ role: "user", content: "hi" }],
-          max_tokens: 8,
+          reasoning_effort: "none",
+          max_completion_tokens: 16,
         }),
         signal: AbortSignal.timeout(15_000),
       });

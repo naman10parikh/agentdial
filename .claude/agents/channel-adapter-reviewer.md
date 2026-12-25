@@ -11,7 +11,7 @@ Check, in order, and cite `file:line` for every finding:
 
 1. **One contract.** Inbound traffic becomes a `GatewayMessage` (`id`, `channel`, `from`, `text`,
    `timestamp`) in `normalizeMessage()` (`src/lib/gateway.ts`). Outbound replies come from
-   `formatResponse()`. The agent backend contract stays `{ text }` in and `{ text }` out. Any change to
+   `formatResponse()`. The agent backend contract stays `GatewayMessage` in and `{ text }` out. Any change to
    `src/lib/built-in-agent.ts` or the backend contract is a blocker.
 2. **Registration in sync.** The channel id appears in `ChannelTypeSchema` (`src/adapters/types.ts`)
    and in every map in `src/lib/constants.ts`.

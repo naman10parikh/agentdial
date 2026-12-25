@@ -13,7 +13,7 @@
   },
   "selection": "performance",
   "eval": {
-    "rubric": "eval/behavioral.test.ts (21 binary golden cases) and src/__tests__/ (58 unit cases), run by npm test and npm run eval",
+    "rubric": "eval/behavioral.test.ts (21 binary golden cases) and src/__tests__/ (unit cases), run by npm test and npm run eval",
     "gate": "all tests and evals pass && evals_passed >= eval/baseline.json",
     "noSelfGrading": true
   },

@@ -19,7 +19,8 @@ AIP has exactly two primitives. A channel adapter only has to do two jobs:
    (`{ id, channel, from, text, timestamp, threadId? }`).
 2. **Outbound:** map `GatewayResponse` (`{ text, cards?, actions? }`) → the platform's native send shape.
 
-The agent backend NEVER changes — it always speaks `{ text } in → { text } out`. If your change touches
+The agent backend NEVER changes: it always receives a full `GatewayMessage` and returns `{ text }`, with
+optional `cards` and `actions`. If your change touches
 `src/lib/built-in-agent.ts` or the agent HTTP contract, you are doing it wrong.
 
 ## Steps
@@ -63,6 +64,6 @@ event to a normalized `GatewayMessage` and back out to a platform-appropriate re
 
 ## Boundaries
 
-Never change the `{ text } in → { text } out` agent contract. Never add live API calls to the test suite — keep
+Never change the agent contract (`GatewayMessage` in, `{ text }` out). Never add live API calls to the test suite — keep
 adapters mocked and deterministic. Never store platform credentials in the repo (they live in
 `~/.agentdial/credentials/<channel>.json`, `0600`).

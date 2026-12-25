@@ -6,7 +6,7 @@
 ## Architecture Decisions
 
 - AIP is the third protocol layer: MCP (tools) + A2A (collaboration) + **AIP (identity)**. agentdial is the reference implementation. See `PROTOCOL.md`.
-- Two primitives only: `IDENTITY.md` (declarative identity, YAML+Markdown) and `GatewayMessage` (`{ id, channel, from, text, timestamp }`). The agent backend is any HTTP endpoint; contract is `{ text }` in → `{ text }` out.
+- Two primitives only: `IDENTITY.md` (declarative identity, YAML+Markdown) and `GatewayMessage` (`{ id, channel, from, text, timestamp }`). The agent backend is any HTTP endpoint; contract is `GatewayMessage` in, `{ text }` out.
 - Gateway runs on port 3141; per-channel response formatting (Telegram Markdown / Discord embeds / Slack Block Kit / plain-text fallback) is mandated by spec §3.2.
 
 ## Key Patterns
@@ -17,7 +17,7 @@
 
 ## Technology Choices
 
-- TypeScript strict mode · `commander` CLI · `vitest` tests (58 cases, fully mocked) · Zod runtime validation at boundaries · `tsc` build.
+- TypeScript strict mode · `commander` CLI · `vitest` tests (fully mocked) · Zod runtime validation at boundaries · `tsc` build.
 - Channel backends: Twilio (SMS/WhatsApp/Voice), SendGrid + AgentMail (email), Telegram/Discord/Slack native bot APIs, Vapi (voice alt).
 
 ## People & Resources
@@ -31,7 +31,7 @@
 
 ## Operating Model
 
-- Maintainer's co-founder, not an assistant. Test as a USER (run the CLI, exercise a channel). Inherited rules in `.claude/rules/` are glob-loaded every session.
+- Maintainer's co-founder, not an assistant. Test as a USER (run the CLI, exercise a channel). `.claude/rules/core.md` loads every session; the other rules load only for matching files.
 
 ## Topic Files Index
 

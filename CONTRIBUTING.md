@@ -7,8 +7,8 @@ Thanks for your interest in contributing. Here is everything you need.
 ```bash
 git clone https://github.com/naman10parikh/agentdial.git
 cd agentdial
-pnpm install
-pnpm build
+npm install
+npm run build
 ```
 
 ## Adding a New Channel Adapter
@@ -78,8 +78,8 @@ import { MyChannelAdapter } from "./mychannel.js";
 ## Running Tests
 
 ```bash
-pnpm test          # Run once
-pnpm test:watch    # Watch mode
+npm test              # Run once
+npm run test:watch    # Watch mode
 ```
 
 Tests use vitest. All tests must use mocks -- no real API calls. Keep tests focused and fast.
@@ -89,14 +89,14 @@ Tests use vitest. All tests must use mocks -- no real API calls. Keep tests focu
 - TypeScript strict mode, no `any`
 - Named exports only (no `export default`)
 - `const` over `let`, never `var`
-- Files under 400 lines
+- Files under 300 lines
 - Conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`
 
 ## Submitting a PR
 
 1. Fork and create a feature branch
 2. Make your changes
-3. Run `pnpm build && pnpm test` -- both must pass
+3. Run `npm run build && npm test` -- both must pass
 4. Run `npm pack --dry-run` to verify the package is clean
 5. Submit PR with a description of what changed and why
 

@@ -2,8 +2,6 @@ import { resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
-import { exec } from "node:child_process";
-import { platform } from "node:os";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import chalk from "chalk";
@@ -19,6 +17,7 @@ import {
   saveAgentConfig,
   loadAgentConfig,
 } from "../lib/built-in-agent.js";
+import { openBrowser } from "../lib/open-browser.js";
 import { banner, success, info, error, warn, heading, box } from "../lib/ui.js";
 import {
   DEFAULT_IDENTITY_FILE,
@@ -62,13 +61,6 @@ async function confirm(
     .toLowerCase();
   if (!answer) return defaultYes;
   return answer.startsWith("y");
-}
-
-function openBrowser(url: string): void {
-  const cmd = platform() === "darwin" ? "open" : "xdg-open";
-  exec(`${cmd} "${url}"`, () => {
-    /* intentionally silent */
-  });
 }
 
 // ── Twilio Auto-Provision ──

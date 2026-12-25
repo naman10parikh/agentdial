@@ -3,10 +3,9 @@
  * Like `gh auth login` — opens browser, waits for callback, returns code.
  */
 
-import { createServer, type Server } from "node:http";
-import { execFile } from "node:child_process";
-import { platform } from "node:os";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { URL } from "node:url";
+import { openBrowser } from "./open-browser.js";
 
 export interface OAuthResult {
   code: string;
@@ -29,13 +28,8 @@ const DEFAULT_SUCCESS_HTML = `
 </html>
 `;
 
-function openBrowser(url: string): void {
-  const cmd = platform() === "darwin" ? "open" : "xdg-open";
-  // No shell: the URL can hold characters a shell would run
-  execFile(cmd, [url], () => {
-    /* intentionally silent — browser open is best-effort */
-  });
-}
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export async function startOAuthFlow(options: {
   authorizeUrl: string;
@@ -60,6 +54,24 @@ export async function startOAuthFlow(options: {
       }
     };
 
+    // The last answer: stop only once the page has left, or the browser shows a broken connection
+    const finish = (
+      res: ServerResponse,
+      status: number,
+      html: string,
+      settle: () => void,
+    ): void => {
+      res.once("close", () => {
+        cleanup();
+        settle();
+      });
+      res.writeHead(status, {
+        "Content-Type": "text/html",
+        Connection: "close",
+      });
+      res.end(html);
+    };
+
     server = createServer((req, res) => {
       if (!req.url) {
         res.writeHead(404);
@@ -79,10 +91,9 @@ export async function startOAuthFlow(options: {
       const error = parsed.searchParams.get("error");
 
       if (error) {
-        res.writeHead(400, { "Content-Type": "text/html" });
-        res.end(`<h1>Authorization failed: ${error}</h1>`);
-        cleanup();
-        reject(new Error(`OAuth error: ${error}`));
+        finish(res, 400, `<h1>Authorization failed: ${escapeHtml(error)}</h1>`, () =>
+          reject(new Error(`OAuth error: ${error}`)),
+        );
         return;
       }
 
@@ -99,10 +110,7 @@ export async function startOAuthFlow(options: {
         return;
       }
 
-      res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(successHtml);
-      cleanup();
-      resolve({ code, state });
+      finish(res, 200, successHtml, () => resolve({ code, state }));
     });
 
     server.listen(port, () => {

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { CONFIG_DIR } from "./constants.js";
+import { getCredential, saveCredential } from "./credentials.js";
 import { startOAuthFlow } from "./oauth-server.js";
 import { basicAuth, TWILIO_API_BASE } from "./twilio.js";
 
@@ -205,7 +206,7 @@ export async function login(options?: LoginOptions): Promise<AuthSession> {
   });
 
   // Verify state
-  if (result.state && result.state !== state) {
+  if (result.state !== state) {
     throw new Error("OAuth state mismatch — possible CSRF attack. Aborting.");
   }
 
@@ -604,8 +605,19 @@ export async function autoProvision(
     });
   }
 
-  // 2. Phone via Twilio sub-account
+  // 2. Phone via Twilio sub-account — never buy again once an account is saved
+  // Voice can hold an account of its own, which the save below would overwrite
   if (
+    !options.skipPhone &&
+    ((await getCredential("sms", "account_sid")) ||
+      (await getCredential("voice", "account_sid")))
+  ) {
+    channels.push({
+      channel: "sms",
+      provisioned: false,
+      error: "Twilio credentials are already saved; no new number was bought",
+    });
+  } else if (
     !options.skipPhone &&
     options.twilioMasterSid &&
     options.twilioMasterToken
@@ -617,12 +629,22 @@ export async function autoProvision(
         `agentdial-${options.userName}`,
       );
 
+      // Save before buying: without the token the number cannot be used
+      for (const ch of ["sms", "voice"] as const) {
+        await saveCredential(ch, "account_sid", subAccount.sid);
+        await saveCredential(ch, "auth_token", subAccount.authToken);
+      }
+
       const webhookBase = options.webhookBaseUrl ?? "https://api.agentdial.com";
       const number = await provisionTwilioNumber(
         subAccount.sid,
         subAccount.authToken,
         webhookBase,
       );
+
+      for (const ch of ["sms", "voice"] as const) {
+        await saveCredential(ch, "phone_number", number.number);
+      }
 
       phoneResult = { ok: true, number: number.number };
       channels.push({ channel: "sms", provisioned: true });

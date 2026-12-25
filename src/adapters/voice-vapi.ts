@@ -219,16 +219,15 @@ export class VapiVoiceAdapter implements ChannelAdapter {
 
     // We primarily care about conversation-update with user messages
     if (msg.type === "conversation-update" && msg.conversation) {
-      const lastUserMsg = [...msg.conversation]
-        .reverse()
-        .find((m) => m.role === "user");
-      if (!lastUserMsg?.content) return null;
+      // An update that ends with another role repeats a user message already handled
+      const lastMsg = msg.conversation[msg.conversation.length - 1];
+      if (lastMsg?.role !== "user" || !lastMsg.content) return null;
 
       const gwMsg: GatewayMessage = {
         id: msg.call?.id ?? `vapi-${Date.now()}`,
         channel: "voice",
         from: msg.call?.customer?.number ?? "unknown",
-        text: lastUserMsg.content,
+        text: lastMsg.content,
         timestamp: Date.now(),
         metadata: {
           callId: msg.call?.id,

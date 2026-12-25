@@ -70,7 +70,12 @@ export async function cmdLogin(options?: LoginCommandOptions): Promise<void> {
     );
 
     // Auto-provision channels if not skipped
-    if (!options?.skipProvision) {
+    if (!options?.skipProvision && existing?.userId === session.userId) {
+      // Each provision run creates a new inbox and buys a new number, so a renewed session never repeats it
+      info(
+        "Session renewed. Nothing new was provisioned. To provision again, run `agentdial logout`, then `agentdial login`.",
+      );
+    } else if (!options?.skipProvision) {
       console.log("");
       await runAutoProvision(
         session.name ?? session.email ?? "user",

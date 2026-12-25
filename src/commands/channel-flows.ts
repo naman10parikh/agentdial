@@ -230,6 +230,11 @@ export async function setupTwilio(
     info(`Twilio already configured with ${formatPhone(existingPhone)}`);
     const valid = await validateTwilioAccount(existingSid, existingToken);
     if (valid.ok) {
+      await fillMissingCredentials(channel, {
+        account_sid: existingSid,
+        auth_token: existingToken,
+        phone_number: existingPhone,
+      });
       success(`${label} ready on ${formatPhone(existingPhone)}`);
       return true;
     }
@@ -240,6 +245,10 @@ export async function setupTwilio(
   if (existingSid && existingToken && !existingPhone) {
     const valid = await validateTwilioAccount(existingSid, existingToken);
     if (valid.ok) {
+      await fillMissingCredentials(channel, {
+        account_sid: existingSid,
+        auth_token: existingToken,
+      });
       success(`Account: ${valid.name}`);
       if (await confirm(rl, "Buy a phone number? ($1.15/mo)")) {
         const phone = await autoBuyNumber(rl, existingSid, existingToken);
@@ -317,8 +326,22 @@ export async function setupTwilio(
       await saveCredential(ch, "phone_number", phone);
     }
     success(`Phone saved: ${formatPhone(phone)}`);
+    return true;
   }
-  return true;
+  warn("No phone number saved. Run this again to add one.");
+  return false;
+}
+
+/** The gateway checks each channel's own auth token, so reused SMS credentials are saved for it too. */
+async function fillMissingCredentials(
+  channel: ChannelType,
+  credentials: Record<string, string>,
+): Promise<void> {
+  for (const [key, value] of Object.entries(credentials)) {
+    if (!(await getCredential(channel, key))) {
+      await saveCredential(channel, key, value);
+    }
+  }
 }
 
 async function autoBuyNumber(

@@ -57,16 +57,32 @@ export const twilioSmsRecipe: Recipe = {
           `https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers.json`,
           { headers: { Authorization: `Basic ${auth}` } },
         );
+        if (!res.ok) {
+          throw new Error(
+            `Twilio API error: ${res.status}, could not list phone numbers`,
+          );
+        }
         const data = (await res.json()) as {
-          incoming_phone_numbers?: Array<{ phone_number: string }>;
+          incoming_phone_numbers?: Array<{
+            phone_number: string;
+            capabilities?: { sms?: boolean };
+          }>;
         };
-        const numbers = data.incoming_phone_numbers ?? [];
+        // A voice-only number can't carry this channel
+        const numbers = (data.incoming_phone_numbers ?? []).filter(
+          (n) => n.capabilities?.sms !== false,
+        );
         if (numbers.length > 0 && numbers[0]) {
           // Use first existing number — save it
           const { saveCredential } = await import("../lib/credentials.js");
           await saveCredential("sms", "phone_number", numbers[0].phone_number);
         }
         // If no numbers, user needs to buy one manually or we'd need to call the buy API
+        if (numbers.length === 0) {
+          throw new Error(
+            "No SMS number on this Twilio account. Buy one with: agentdial channels add sms",
+          );
+        }
       },
     },
     {
@@ -106,6 +122,9 @@ export const twilioSmsRecipe: Recipe = {
         error: "Missing account_sid or auth_token",
       };
     }
+    if (!phone) {
+      return { ok: false, channel: "sms", error: "No phone_number configured" };
+    }
 
     try {
       const auth = Buffer.from(`${sid}:${token}`).toString("base64");
@@ -127,7 +146,7 @@ export const twilioSmsRecipe: Recipe = {
       return {
         ok: true,
         channel: "sms",
-        details: `Account "${data.friendly_name ?? sid}" (${data.status ?? "active"})${phone ? `, number: ${phone}` : ", no number configured"}`,
+        details: `Account "${data.friendly_name ?? sid}" (${data.status ?? "active"}), number: ${phone}`,
       };
     } catch (err) {
       return {

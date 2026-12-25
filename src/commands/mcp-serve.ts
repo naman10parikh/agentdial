@@ -16,6 +16,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig, updateConfig } from "../lib/config.js";
 import { parseIdentity, writeIdentity } from "../lib/identity.js";
+import { extractSystemPrompt } from "../lib/built-in-agent.js";
 import {
   saveCredential,
   listCredentials,
@@ -406,12 +407,30 @@ async function handleIdentitySetup(
   const config = await loadConfig();
   const identityPath = resolve(config.identityFile ?? DEFAULT_IDENTITY_FILE);
 
-  await writeIdentity(identityPath, {
-    name,
-    tagline,
-    version: "1.0.0",
-    agent_url: agentUrl,
-  });
+  // An update keeps every field the caller did not send, and the body, which is the system prompt
+  const existing = existsSync(identityPath)
+    ? await parseIdentity(identityPath)
+    : null;
+  const body = existing
+    ? (await extractSystemPrompt(identityPath))
+        .replace(`# ${existing.name}\n`, () => `# ${name}\n`)
+        .replace(
+          `> ${existing.tagline}\n`,
+          () => `> ${tagline ?? existing.tagline}\n`,
+        )
+    : undefined;
+
+  await writeIdentity(
+    identityPath,
+    {
+      ...existing,
+      name,
+      tagline: tagline ?? existing?.tagline,
+      version: existing?.version ?? "1.0.0",
+      agent_url: agentUrl ?? existing?.agent_url,
+    },
+    body,
+  );
 
   if (agentUrl) {
     await updateConfig({ agentUrl });
@@ -611,6 +630,13 @@ async function handleGatewayStart(
         }
         try {
           const body = await readBody(req);
+          // Read it for each request: channel_remove can run while this gateway is up
+          const { channels } = await loadConfig();
+          if (channels?.[chResult.data]?.enabled === false) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Channel is disabled" }));
+            return;
+          }
           if (await validateWebhook(chResult.data, req, body, port)) {
             res.writeHead(403, { "Content-Type": "application/json" });
             res.end(
@@ -623,7 +649,21 @@ async function handleGatewayStart(
           const response = await routeMessage(msg, finalAgentUrl);
           const formatted = formatResponse(response, chResult.data);
           res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(formatted.payload));
+          // Telegram sends the reply only when the body names a method and a chat
+          const chat = (
+            raw["message"] as { chat?: { id?: number } } | undefined
+          )?.chat;
+          res.end(
+            JSON.stringify(
+              chResult.data === "telegram"
+                ? {
+                    method: "sendMessage",
+                    chat_id: chat?.id ?? msg.from,
+                    ...formatted.payload,
+                  }
+                : formatted.payload,
+            ),
+          );
         } catch (err) {
           res.writeHead(500, { "Content-Type": "application/json" });
           res.end(

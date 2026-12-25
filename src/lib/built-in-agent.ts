@@ -60,7 +60,7 @@ export async function saveAgentConfig(config: AgentConfig): Promise<void> {
 
 // ── Identity body extraction ──
 
-const FRONTMATTER_REGEX = /^---\n[\s\S]*?\n---\n*([\s\S]*)$/;
+const FRONTMATTER_REGEX = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n)*([\s\S]*)$/;
 
 export async function extractSystemPrompt(
   identityPath: string,
@@ -70,7 +70,7 @@ export async function extractSystemPrompt(
   }
   const raw = await readFile(identityPath, "utf-8");
   const match = FRONTMATTER_REGEX.exec(raw);
-  const body = match?.[1]?.trim();
+  const body = match?.[1]?.replace(/\r\n/g, "\n").trim();
   return body || "You are a helpful AI assistant.";
 }
 
@@ -93,14 +93,24 @@ export class BuiltInAgent {
 
   async handleMessage(msg: GatewayMessage): Promise<GatewayResponse> {
     const userId = msg.from;
+    const userTurn: ChatMessage = { role: "user", content: msg.text };
     const history = this.conversations.get(userId) ?? [];
+    history.push(userTurn);
+    // Store before the model call, so a second quick message shares this history
+    this.conversations.set(userId, history);
 
-    history.push({ role: "user", content: msg.text });
-
-    const assistantText =
-      this.config.provider === "anthropic"
-        ? await this.callAnthropic(history)
-        : await this.callOpenAI(history);
+    let assistantText: string;
+    try {
+      assistantText =
+        this.config.provider === "anthropic"
+          ? await this.callAnthropic(history)
+          : await this.callOpenAI(history);
+    } catch (err) {
+      // A message that got no answer is not kept
+      const index = history.indexOf(userTurn);
+      if (index !== -1) history.splice(index, 1);
+      throw err;
+    }
 
     history.push({ role: "assistant", content: assistantText });
 
@@ -108,7 +118,6 @@ export class BuiltInAgent {
     if (history.length > this.config.maxHistory * 2) {
       history.splice(0, history.length - this.config.maxHistory * 2);
     }
-    this.conversations.set(userId, history);
 
     return { text: assistantText };
   }

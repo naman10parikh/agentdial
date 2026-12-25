@@ -189,6 +189,13 @@ export async function cmdServe(opts: {
 
       const channel: ChannelType = channelResult.data;
 
+      // `channels remove` keeps the credentials and turns the channel off here
+      if (config.channels?.[channel]?.enabled === false) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Channel is disabled" }));
+        return;
+      }
+
       try {
         const rawBody = await readBody(req);
 
@@ -297,9 +304,13 @@ export async function cmdServe(opts: {
 
         // Telegram webhook responses need method + chat_id to send reply
         if (channel === "telegram") {
+          // In a group the chat is not the sender: answer where the message was written
+          const update = raw["message"] as
+            | { chat?: { id?: number } }
+            | undefined;
           const payload = {
             method: "sendMessage",
-            chat_id: msg.from,
+            chat_id: update?.chat?.id ?? msg.from,
             ...formatted.payload,
           };
           res.writeHead(200, { "Content-Type": "application/json" });
@@ -428,7 +439,10 @@ async function connectWebSocketAdapters(
   getResponse: (msg: GatewayMessage) => Promise<GatewayResponse>,
 ): Promise<void> {
   const configured = await listConfiguredChannels();
-  const wsChannels = configured.filter((ch) => WEBSOCKET_CHANNELS.has(ch));
+  const { channels } = await loadConfig();
+  const wsChannels = configured.filter(
+    (ch) => WEBSOCKET_CHANNELS.has(ch) && channels?.[ch]?.enabled !== false,
+  );
 
   for (const channel of wsChannels) {
     try {
@@ -517,7 +531,8 @@ function parseFormParams(body: string): Record<string, string> {
   try {
     // Try URL-encoded first (Twilio's default format)
     const params: Record<string, string> = {};
-    for (const pair of body.split("&")) {
+    // A form body writes a space as "+"; a real plus sign arrives as %2B
+    for (const pair of body.replace(/\+/g, " ").split("&")) {
       const idx = pair.indexOf("=");
       if (idx === -1) continue;
       const key = decodeURIComponent(pair.slice(0, idx));
@@ -723,6 +738,9 @@ async function autoRegisterWebhooks(tunnelUrl: string): Promise<void> {
     try {
       // Telegram: register webhook via Bot API
       if (channel === "telegram") {
+        // A disabled channel is refused above, so do not point its bot here
+        const { channels } = await loadConfig();
+        if (channels?.telegram?.enabled === false) continue;
         const token = await getCredential("telegram", "bot_token");
         if (!token) continue;
         const webhookUrl = `${tunnelUrl}/webhook/telegram`;

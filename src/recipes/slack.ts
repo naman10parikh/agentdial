@@ -84,6 +84,15 @@ export const slackRecipe: Recipe = {
     if (!token) {
       return { ok: false, channel: "slack", error: "No bot_token configured" };
     }
+    // The gateway connects over Socket Mode, which needs the app-level token too
+    if (!(await getCredential("slack", "app_token"))) {
+      return {
+        ok: false,
+        channel: "slack",
+        error:
+          "No app_token configured (xapp-..., needed for Socket Mode). Run: agentdial channels add slack",
+      };
+    }
 
     try {
       const res = await fetch("https://slack.com/api/auth.test", {

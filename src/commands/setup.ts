@@ -295,9 +295,17 @@ export async function cmdSetup(opts: { file?: string }): Promise<void> {
 
   const identityPath = resolve(opts.file ?? DEFAULT_IDENTITY_FILE);
   let existingIdentity: Identity | null = null;
+  let existingBody: string | undefined;
   if (existsSync(identityPath)) {
     try {
       existingIdentity = await parseIdentity(identityPath);
+      const raw = (await readFile(identityPath, "utf-8")).replace(
+        /\r\n/g,
+        "\n",
+      );
+      existingBody =
+        raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n)*/, "").trim() ||
+        undefined;
       info(`Found existing identity: ${existingIdentity.name}`);
     } catch {
       /* corrupt file — overwrite */
@@ -484,9 +492,11 @@ export async function cmdSetup(opts: { file?: string }): Promise<void> {
     // ── Step 5: Save everything ──
     heading("5/5  Saving");
 
-    const channelsMap: Record<string, { enabled: boolean }> = {};
+    const channelsMap: NonNullable<Identity["channels"]> = {
+      ...existingIdentity?.channels,
+    };
     for (const ch of [...new Set(enabledChannels)]) {
-      channelsMap[ch] = { enabled: true };
+      channelsMap[ch] = { ...existingIdentity?.channels?.[ch], enabled: true };
     }
 
     const identity: Identity = {
@@ -497,7 +507,19 @@ export async function cmdSetup(opts: { file?: string }): Promise<void> {
       channels: channelsMap as Identity["channels"],
     };
 
-    await writeIdentity(identityPath, identity);
+    // The body is the agent's system prompt: keep it, and update only the title and tagline lines
+    const oldTitle = `# ${existingIdentity?.name}`;
+    const oldTagline = `> ${existingIdentity?.tagline}`;
+    const body = existingBody
+      ?.split(/\r?\n/)
+      .map((line) => {
+        if (line === oldTitle) return `# ${name}`;
+        if (line === oldTagline) return `> ${tagline}`;
+        return line;
+      })
+      .join("\n");
+
+    await writeIdentity(identityPath, identity, body);
     success(`IDENTITY.md written to ${identityPath}`);
 
     const config = AgentDialConfigSchema.parse({

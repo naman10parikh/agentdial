@@ -9,6 +9,11 @@ vi.mock("../lib/credentials.js", () => ({
   listConfiguredChannels: vi.fn(async () => ["sms"]),
 }));
 
+// runRecipe reads the config; keep it away from the real ~/.agentdial
+vi.mock("../lib/config.js", () => ({
+  loadConfig: vi.fn(async () => ({ gatewayPort: 3141 })),
+}));
+
 import { runRecipe } from "../recipes/index.js";
 
 function mockTwilio(status: number, listBody: unknown): void {

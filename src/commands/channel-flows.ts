@@ -204,12 +204,22 @@ export async function setupSlack(rl: RL): Promise<boolean> {
     return false;
   }
 
+  return askSlackAppToken(rl);
+}
+
+/** The gateway connects over Socket Mode, so Slack is not set up until the app token is saved too. */
+async function askSlackAppToken(rl: RL): Promise<boolean> {
   const appToken = await ask(rl, "Paste App Token (xapp-...):");
   if (appToken) {
     await saveCredential("slack", "app_token", appToken);
     success("App token saved.");
+    return true;
   }
-  return true;
+  if (await getCredential("slack", "app_token")) return true;
+  warn(
+    "No app token saved, so Slack cannot connect. Run: agentdial channels add slack",
+  );
+  return false;
 }
 
 // ── Twilio (SMS / WhatsApp / Voice) — Auto-Provisioning ──
@@ -306,6 +316,15 @@ export async function setupTwilio(
   for (const ch of ["sms", "whatsapp", "voice"] as ChannelType[]) {
     await saveCredential(ch, "account_sid", sid);
     await saveCredential(ch, "auth_token", authToken);
+  }
+
+  // Same account with a new token: the saved number still belongs to it, so do not buy another
+  if (existingPhone && sid === existingSid) {
+    for (const ch of ["sms", "whatsapp", "voice"] as ChannelType[]) {
+      await fillMissingCredentials(ch, { phone_number: existingPhone });
+    }
+    success(`${label} ready on ${formatPhone(existingPhone)}`);
+    return true;
   }
 
   // Offer auto-buy
@@ -415,20 +434,15 @@ export async function setupEmail(rl: RL): Promise<boolean> {
 
   info("Validating API key...");
   try {
-    const res = await fetch("https://api.sendgrid.com/v3/user/profile", {
+    // A key limited to Mail Send, as the steps above ask for, cannot read /user/profile
+    const res = await fetch("https://api.sendgrid.com/v3/scopes", {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
     if (!res.ok) {
       error(`Invalid API key: ${res.statusText}`);
       return false;
     }
-    const profile = (await res.json()) as {
-      first_name?: string;
-      last_name?: string;
-    };
-    const name =
-      `${profile.first_name ?? ""} ${profile.last_name ?? ""}`.trim();
-    success(name ? `Connected: ${name}` : "Account verified");
+    success("API key verified");
   } catch (err) {
     error(
       `Validation failed: ${err instanceof Error ? err.message : "network error"}`,
@@ -469,7 +483,8 @@ export async function setupSlackOAuth(
       };
       if (data.ok) {
         success(`Slack already connected: ${data.team} as ${data.user}`);
-        return true;
+        if (await getCredential("slack", "app_token")) return true;
+        return askSlackAppToken(rl);
       }
       warn(`Saved token is invalid (${data.error}). Re-configuring...`);
     } catch {
@@ -487,7 +502,10 @@ export async function setupSlackOAuth(
 
   if (configToken) {
     try {
+      const redirectUri = "http://localhost:7891/callback";
       const manifest = buildSlackManifest(agentName, `${agentName} agent`);
+      // Slack sends the install back only to a URL the app lists
+      manifest.oauth_config.redirect_urls = [redirectUri];
       info("Creating app via Slack Manifest API...");
       const app = await createSlackApp(configToken, manifest);
       success(`App created: ${app.appId}`);
@@ -498,7 +516,6 @@ export async function setupSlackOAuth(
 
       // Now do OAuth to install to workspace
       info("Opening browser to install app to your workspace...");
-      const redirectUri = "http://localhost:7891/callback";
       const scopes =
         "chat:write,channels:read,im:read,im:write,im:history,users:read";
       const authorizeUrl = `https://slack.com/oauth/v2/authorize?client_id=${app.clientId}&scope=${scopes}&redirect_uri=${encodeURIComponent(redirectUri)}`;
@@ -520,7 +537,10 @@ export async function setupSlackOAuth(
       await saveCredential("slack", "team_id", tokenResult.teamId);
       await saveCredential("slack", "team_name", tokenResult.teamName);
       success(`Slack app installed in workspace: ${tokenResult.teamName}`);
-      return true;
+      info(
+        "Last step: in your app's Basic Information, create an App-Level Token with scope connections:write.",
+      );
+      return askSlackAppToken(rl);
     } catch (err) {
       error(
         `Manifest creation failed: ${err instanceof Error ? err.message : "unknown"}`,

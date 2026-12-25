@@ -110,6 +110,14 @@ function responseToHtml(response: GatewayResponse): string {
   return html;
 }
 
+/** The sender comes as a string, a list of strings or a { name, email } object. */
+function senderOf(raw: unknown): string {
+  const first: unknown = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof first === "string" && first) return first;
+  const email = (first as { email?: unknown } | null | undefined)?.email;
+  return typeof email === "string" && email ? email : "unknown";
+}
+
 // ── AgentMail Email Adapter ──
 
 export class AgentMailAdapter implements ChannelAdapter {
@@ -238,15 +246,24 @@ export class AgentMailAdapter implements ChannelAdapter {
    * Register webhook URL in AgentMail dashboard.
    */
   async handleWebhook(
-    payload: AgentMailWebhookPayload,
+    raw: AgentMailWebhookPayload,
   ): Promise<GatewayResponse | null> {
     this.lastMessageTs = Date.now();
+
+    // AgentMail posts { event_type, message: { ... } }; the flat shape still works
+    const payload =
+      typeof raw.event_type === "string"
+        ? ({
+            ...(raw.message as object | undefined),
+            event: raw.event_type,
+          } as unknown as AgentMailWebhookPayload)
+        : raw;
 
     if (payload.event !== "message.received") return null;
 
     const text =
       payload.extracted_text ?? payload.text ?? payload.subject ?? "";
-    const from = payload.from ?? "unknown";
+    const from = senderOf(payload.from ?? payload.from_);
 
     const msg: GatewayMessage = {
       id: payload.message_id ?? `am-${Date.now()}`,

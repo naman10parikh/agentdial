@@ -27,7 +27,7 @@ export const emailRecipe: Recipe = {
         "Sign up at https://sendgrid.com — 60-day trial with 100 emails/day. After trial: $19.95/mo minimum.",
       check: async () => {
         const creds = await listCredentials("email");
-        return creds.includes("api_key");
+        return creds.includes("api_key") || creds.includes("apiKey");
       },
     },
     {
@@ -36,7 +36,7 @@ export const emailRecipe: Recipe = {
         "SendGrid requires a verified sender identity (email or domain) before sending.",
       check: async () => {
         const creds = await listCredentials("email");
-        return creds.includes("from_email");
+        return creds.includes("from_email") || creds.includes("fromEmail");
       },
     },
   ],
@@ -69,11 +69,13 @@ export const emailRecipe: Recipe = {
       automated: true,
       instruction: "Validate API key by checking SendGrid account status.",
       action: async () => {
-        const apiKey = await getCredential("email", "api_key");
+        const apiKey =
+          (await getCredential("email", "api_key")) ??
+          (await getCredential("email", "apiKey"));
         if (!apiKey)
           throw new Error("SendGrid api_key not found in credentials");
 
-        const res = await fetch("https://api.sendgrid.com/v3/user/profile", {
+        const res = await fetch("https://api.sendgrid.com/v3/scopes", {
           headers: { Authorization: `Bearer ${apiKey}` },
         });
         if (!res.ok) {
@@ -86,8 +88,13 @@ export const emailRecipe: Recipe = {
   ],
 
   verify: async () => {
-    const apiKey = await getCredential("email", "api_key");
-    const fromEmail = await getCredential("email", "from_email");
+    // Setup saves api_key and from_email; the SendGrid guide writes apiKey and fromEmail
+    const apiKey =
+      (await getCredential("email", "api_key")) ??
+      (await getCredential("email", "apiKey"));
+    const fromEmail =
+      (await getCredential("email", "from_email")) ??
+      (await getCredential("email", "fromEmail"));
 
     if (!apiKey) {
       return { ok: false, channel: "email", error: "No api_key configured" };
@@ -97,7 +104,7 @@ export const emailRecipe: Recipe = {
     }
 
     try {
-      const res = await fetch("https://api.sendgrid.com/v3/user/profile", {
+      const res = await fetch("https://api.sendgrid.com/v3/scopes", {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       if (!res.ok) {
@@ -107,17 +114,10 @@ export const emailRecipe: Recipe = {
           error: `SendGrid API returned ${String(res.status)}`,
         };
       }
-      const data = (await res.json()) as {
-        first_name?: string;
-        last_name?: string;
-      };
-      const name =
-        [data.first_name, data.last_name].filter(Boolean).join(" ") ||
-        "unknown";
       return {
         ok: true,
         channel: "email",
-        details: `SendGrid account "${name}" verified. Sending from: ${fromEmail}`,
+        details: `SendGrid API key verified. Sending from: ${fromEmail}`,
       };
     } catch (err) {
       return {

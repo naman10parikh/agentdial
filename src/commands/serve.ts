@@ -119,11 +119,13 @@ export async function cmdServe(opts: {
 
   // ── Tunnel (optional) ──
   let tunnelUrl: string | null = null;
+  let closeTunnel: (() => void) | null = null;
   if (opts.tunnel) {
     info("Starting tunnel...");
     try {
       const tunnel = await startTunnel(port);
       tunnelUrl = tunnel.url;
+      closeTunnel = tunnel.close;
       success(`Tunnel active: ${tunnelUrl}`);
       // Clean up tunnel on process exit
       process.on("SIGINT", () => {
@@ -138,6 +140,8 @@ export async function cmdServe(opts: {
   }
 
   const displayUrl = tunnelUrl ?? `http://localhost:${String(port)}`;
+  // Twilio cannot reach localhost. With no action it posts back to the address it just called
+  const voiceActionUrl = tunnelUrl ? `${tunnelUrl}/webhook/voice` : "";
 
   // ── Handler to get a response for a GatewayMessage ──
   async function getResponse(
@@ -255,28 +259,27 @@ export async function cmdServe(opts: {
           const hasSpeech = Boolean(raw["SpeechResult"] || raw["Digits"]);
 
           if (!hasSpeech) {
-            const webhookUrl = `${displayUrl}/webhook/voice`;
             const greeting =
               "Hello! I'm your AI agent. How can I help you today?";
-            const twiml = buildVoiceTwiml(webhookUrl, greeting);
+            const twiml = buildVoiceTwiml(voiceActionUrl, greeting);
             res.writeHead(200, { "Content-Type": "text/xml" });
             res.end(twiml);
             return;
           }
 
           const response = await getResponse(msg);
-          const webhookUrl = `${displayUrl}/webhook/voice`;
-          const twiml = buildVoiceTwiml(webhookUrl, response.text);
+          const twiml = buildVoiceTwiml(voiceActionUrl, response.text);
           res.writeHead(200, { "Content-Type": "text/xml" });
           res.end(twiml);
           return;
         }
 
-        // Email channel — detect AgentMail webhook (has "event" + "inbox_id")
+        // Email channel — detect AgentMail webhook ("event_type", or "event" + "inbox_id")
         if (
           channel === "email" &&
-          typeof raw["event"] === "string" &&
-          typeof raw["inbox_id"] === "string"
+          (typeof raw["event_type"] === "string" ||
+            (typeof raw["event"] === "string" &&
+              typeof raw["inbox_id"] === "string"))
         ) {
           const amPayload =
             raw as import("../adapters/email-agentmail.js").AgentMailWebhookPayload;
@@ -292,6 +295,17 @@ export async function cmdServe(opts: {
 
         const msg = normalizeMessage(raw, channel);
 
+        // Telegram sends an update again until it gets a 2xx: accept one that has no text
+        if (
+          channel === "telegram" &&
+          raw["update_id"] !== undefined &&
+          msg.text.trim() === ""
+        ) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
+
         // Reject empty messages before hitting the API
         if (!msg.text || msg.text.trim() === "") {
           res.writeHead(400, { "Content-Type": "application/json" });
@@ -299,7 +313,8 @@ export async function cmdServe(opts: {
           return;
         }
 
-        const response = await getResponse(msg);
+        const answer = await getResponse(msg);
+        const response = { ...answer, text: clipReply(answer.text, channel) };
         const formatted = formatResponse(response, channel);
 
         // Telegram webhook responses need method + chat_id to send reply
@@ -312,12 +327,16 @@ export async function cmdServe(opts: {
             method: "sendMessage",
             chat_id: update?.chat?.id ?? msg.from,
             ...formatted.payload,
+            // Telegram refuses the whole message when a mark is never closed: send it as plain text
+            ...(isTelegramMarkdown(response.text)
+              ? {}
+              : { parse_mode: undefined }),
           };
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify(payload));
         } else if (channel === "sms" || channel === "whatsapp") {
           // Twilio expects TwiML XML responses for SMS and WhatsApp
-          const escaped = response.text
+          const escaped = String(formatted.payload.text)
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;");
@@ -399,6 +418,17 @@ export async function cmdServe(opts: {
 
     res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Not found" }));
+  });
+
+  // The port may be taken: do not leave the tunnel open to whatever holds it
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    error(
+      err.code === "EADDRINUSE"
+        ? `Port ${String(port)} is already in use. Stop the other gateway, or pick a port with -p.`
+        : `Gateway failed: ${err.message}`,
+    );
+    closeTunnel?.();
+    process.exit(1);
   });
 
   server.listen(port, () => {
@@ -494,6 +524,15 @@ async function connectWebSocketAdapters(
       warn(`${channel}: ${msg}`);
     }
   }
+}
+
+/** True when every Markdown mark in the text is closed or escaped, so Telegram can parse it. */
+function isTelegramMarkdown(text: string): boolean {
+  const rest = text.replace(
+    /\\[_*`[]|```[\s\S]*?```|`(?!``)[^`]*`|_[^_]*_|\*[^*]*\*|\[[^\]]*\](?:\([^)]*\))?/g,
+    "",
+  );
+  return !/[_*`[]/.test(rest);
 }
 
 const MAX_BODY_BYTES = 1_048_576; // 1 MB
@@ -650,10 +689,11 @@ export async function validateWebhook(
 
   // Twilio (SMS, WhatsApp, Voice)
   if (TWILIO_CHANNELS.has(channel)) {
-    // SMS setup also points the number's voice webhook here, on the same account
+    // SMS setup also points the number's voice webhook here, on the same account,
+    // and the WhatsApp adapter reuses the SMS credentials when it has none of its own
     const authToken =
       (await getCredential(channel, "auth_token")) ??
-      (channel === "voice"
+      (channel === "voice" || channel === "whatsapp"
         ? await getCredential("sms", "auth_token")
         : undefined);
     if (!authToken) return true;
@@ -698,6 +738,23 @@ export async function validateWebhook(
 
   // No platform signature exists for this request
   return !isTrustedCaller(req, tunnel);
+}
+
+/** The longest reply each platform takes. It refuses a longer one whole. */
+const MAX_REPLY_CHARS: Partial<Record<ChannelType, number>> = {
+  telegram: 4096,
+  sms: 1599,
+  whatsapp: 1599,
+};
+
+/** Cut a reply to the platform's limit, without splitting an emoji in half. */
+function clipReply(text: string, channel: ChannelType): string {
+  const max = MAX_REPLY_CHARS[channel];
+  if (!max || text.length <= max) return text;
+  warn(
+    `${channel}: a reply of ${String(text.length)} characters was cut to ${String(max)}, the platform's limit.`,
+  );
+  return text.slice(0, max - 3).replace(/[\uD800-\uDBFF]$/, "") + "...";
 }
 
 /** Escape XML special characters for TwiML responses. */
@@ -764,12 +821,23 @@ async function autoRegisterWebhooks(tunnelUrl: string): Promise<void> {
         }
       }
 
-      // Twilio SMS: configure webhook on phone number
-      if (channel === "sms") {
-        const sid = await getCredential("sms", "account_sid");
-        const token = await getCredential("sms", "auth_token");
-        const phone = await getCredential("sms", "phone_number");
+      // Twilio: configure webhooks on the phone number. `voice setup` saves only voice credentials
+      if (channel === "sms" || channel === "voice") {
+        // A disabled channel is refused above, so leave its webhook as it is
+        const { channels } = await loadConfig();
+        if (channels?.[channel]?.enabled === false) continue;
+        const sid = await getCredential(channel, "account_sid");
+        const token = await getCredential(channel, "auth_token");
+        const phone = await getCredential(channel, "phone_number");
         if (!sid || !token || !phone) continue;
+        // With Vapi the number may point to Vapi, which then calls this gateway
+        if (
+          channel === "voice" &&
+          (await getCredential("voice", "voice_provider")) === "vapi"
+        ) {
+          info("Voice: the provider is Vapi, so Twilio's webhook is not changed");
+          continue;
+        }
         // Find the phone number SID
         const auth = Buffer.from(`${sid}:${token}`).toString("base64");
         const listRes = await fetch(
@@ -781,10 +849,16 @@ async function autoRegisterWebhooks(tunnelUrl: string): Promise<void> {
         };
         const numberSid = listData.incoming_phone_numbers?.[0]?.sid;
         if (!numberSid) {
-          warn("SMS: could not find phone number SID for webhook registration");
+          warn(
+            `${channel}: could not find phone number SID for webhook registration`,
+          );
           continue;
         }
-        const webhookUrl = `${tunnelUrl}/webhook/sms`;
+        const urls = new URLSearchParams();
+        if (channel === "sms") urls.set("SmsUrl", `${tunnelUrl}/webhook/sms`);
+        if (channels?.voice?.enabled !== false) {
+          urls.set("VoiceUrl", `${tunnelUrl}/webhook/voice`);
+        }
         const updateRes = await fetch(
           `https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers/${numberSid}.json`,
           {
@@ -793,11 +867,17 @@ async function autoRegisterWebhooks(tunnelUrl: string): Promise<void> {
               Authorization: `Basic ${auth}`,
               "Content-Type": "application/x-www-form-urlencoded",
             },
-            body: `SmsUrl=${encodeURIComponent(webhookUrl)}&VoiceUrl=${encodeURIComponent(`${tunnelUrl}/webhook/voice`)}`,
+            body: urls.toString(),
           },
         );
         if (updateRes.ok) {
-          success(`Twilio webhooks registered: SMS + Voice → ${tunnelUrl}`);
+          const names = [
+            urls.has("SmsUrl") ? "SMS" : "",
+            urls.has("VoiceUrl") ? "Voice" : "",
+          ].filter(Boolean);
+          success(
+            `Twilio webhooks registered: ${names.join(" + ")} → ${tunnelUrl}`,
+          );
         } else {
           warn(`Twilio webhook update failed: ${updateRes.statusText}`);
         }

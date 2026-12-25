@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import chalk from "chalk";
 import { parseIdentity, writeIdentity } from "../lib/identity.js";
-import { ensureConfigDir, saveConfig } from "../lib/config.js";
+import { ensureConfigDir, loadConfig, updateConfig } from "../lib/config.js";
 import {
   saveCredential,
   getCredential,
@@ -27,7 +27,6 @@ import {
   FREE_CHANNELS,
 } from "../lib/constants.js";
 import type { ChannelType, Identity } from "../adapters/types.js";
-import { AgentDialConfigSchema } from "../adapters/types.js";
 import {
   validateTwilioAccount,
   searchTwilioNumbers,
@@ -232,8 +231,16 @@ async function detectExistingChannels(): Promise<DetectedChannel[]> {
       const token = await getCredential("telegram", "bot_token");
       if (token) {
         const result = await validateTelegramToken(token);
-        const detail = result.ok ? `@${result.username}` : "invalid token";
-        found.push({ channel: "telegram", source: "credentials", detail });
+        if (result.ok) {
+          found.push({
+            channel: "telegram",
+            source: "credentials",
+            detail: `@${result.username}`,
+          });
+        } else {
+          // Not live: leave it out, so the channel step offers to replace the token
+          warn(`Saved Telegram token failed its check: ${result.error}`);
+        }
       }
     } else {
       const keys = ch === "discord" ? "bot_token" : "bot_token";
@@ -366,13 +373,23 @@ export async function cmdSetup(opts: { file?: string }): Promise<void> {
         provider === "anthropic"
           ? process.env["ANTHROPIC_API_KEY"]
           : process.env["OPENAI_API_KEY"];
-      const keyHint = envKey ? "(found in env)" : "";
+      // A saved key belongs to one provider: never offer it to the other
+      const savedKey =
+        existingAgent?.provider === provider ? existingAgent.apiKey : undefined;
+      const keyHint = envKey
+        ? "(found in env)"
+        : savedKey
+          ? "(Enter keeps the saved key)"
+          : "";
 
-      const apiKey = await ask(
-        rl,
-        `${provider === "anthropic" ? "Anthropic" : "OpenAI"} API key? ${keyHint}`,
-        envKey ?? existingAgent?.apiKey,
-      );
+      // The key is not passed as the fallback, because ask() prints the fallback
+      const apiKey =
+        (await ask(
+          rl,
+          `${provider === "anthropic" ? "Anthropic" : "OpenAI"} API key? ${keyHint}`,
+        )) ||
+        envKey ||
+        savedKey;
 
       if (!apiKey) {
         error("API key is required for built-in agent.");
@@ -399,13 +416,28 @@ export async function cmdSetup(opts: { file?: string }): Promise<void> {
 
     // ── Step 3: Smart credential detection ──
     heading("3/5  Detecting Existing Channels");
-    const detected = await detectExistingChannels();
+    const allDetected = await detectExistingChannels();
+    // The gateway reads saved credentials only, so a key in the environment is not a live channel
+    const detected = allDetected.filter((d) => d.source === "credentials");
+    for (const d of allDetected) {
+      if (d.source === "credentials") continue;
+      warn(
+        `${CHANNEL_DISPLAY_NAMES[d.channel] ?? d.channel}: setting found ${d.detail}, but the gateway uses saved keys only. Set the channel up below to save its key.`,
+      );
+    }
     const enabledChannels: ChannelType[] = [];
 
     if (detected.length > 0) {
       info("Found existing credentials:");
       for (const d of detected) {
         const label = CHANNEL_DISPLAY_NAMES[d.channel] ?? d.channel;
+        // Without a number nobody can reach the Twilio channels, so they are not live
+        if (d.detail === "no number yet") {
+          warn(
+            `${label}: no phone number yet. Run \`agentdial channels add sms\` to add one.`,
+          );
+          continue;
+        }
         success(`${label} (${d.detail})`);
         if (!enabledChannels.includes(d.channel)) {
           enabledChannels.push(d.channel);
@@ -522,11 +554,16 @@ export async function cmdSetup(opts: { file?: string }): Promise<void> {
     await writeIdentity(identityPath, identity, body);
     success(`IDENTITY.md written to ${identityPath}`);
 
-    const config = AgentDialConfigSchema.parse({
+    // Keep saved channels, port and log level, and turn on each channel this run reports as live
+    const savedChannels = { ...(await loadConfig()).channels };
+    for (const ch of new Set(enabledChannels)) {
+      savedChannels[ch] = { ...savedChannels[ch], channel: ch, enabled: true };
+    }
+    await updateConfig({
       identityFile: identityPath,
       agentUrl: agentUrl || undefined,
+      channels: savedChannels,
     });
-    await saveConfig(config);
     success("Config saved to ~/.agentdial/config.json");
 
     if (builtInConfigured) {

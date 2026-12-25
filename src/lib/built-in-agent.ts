@@ -74,6 +74,9 @@ export async function extractSystemPrompt(
   return body || "You are a helpful AI assistant.";
 }
 
+/** What the gateway writes in `from` when a message names no sender. */
+const NO_SENDER: ReadonlySet<string> = new Set(["anonymous", "unknown"]);
+
 // ── Built-in Agent ──
 
 export class BuiltInAgent {
@@ -92,12 +95,19 @@ export class BuiltInAgent {
   }
 
   async handleMessage(msg: GatewayMessage): Promise<GatewayResponse> {
-    const userId = msg.from;
+    // One history per person in each chat: private words stay out of a group's answers
+    const chat = msg.metadata?.["channelId"] ?? msg.metadata?.["chatId"] ?? null;
+    const userId = JSON.stringify([chat, msg.from]);
     const userTurn: ChatMessage = { role: "user", content: msg.text };
-    const history = this.conversations.get(userId) ?? [];
+    // Messages that name no sender can come from different people: only one call's share a history
+    const callId = msg.metadata?.["callId"];
+    const unnamedKey = typeof callId === "string" ? `call ${callId}` : null;
+    const key = NO_SENDER.has(msg.from) ? unnamedKey : userId;
+    const history: ChatMessage[] =
+      key === null ? [] : (this.conversations.get(key) ?? []);
     history.push(userTurn);
     // Store before the model call, so a second quick message shares this history
-    this.conversations.set(userId, history);
+    if (key !== null) this.conversations.set(key, history);
 
     let assistantText: string;
     try {

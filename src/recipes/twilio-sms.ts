@@ -1,6 +1,25 @@
 import { getCredential, listCredentials } from "../lib/credentials.js";
 import type { Recipe } from "./types.js";
 
+/** False when Twilio answers that this account does not hold the number */
+async function accountHasNumber(
+  sid: string,
+  auth: string,
+  phone: string,
+): Promise<boolean> {
+  if (!phone.startsWith("+")) return true; // Short codes are not in this list
+  const number = encodeURIComponent(phone.replace(/[^\d+]/g, ""));
+  const res = await fetch(
+    `https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers.json?PhoneNumber=${number}`,
+    { headers: { Authorization: `Basic ${auth}` } },
+  );
+  if (!res.ok) {
+    throw new Error(`Twilio API error: ${res.status}, could not look up ${phone}`);
+  }
+  const data = (await res.json()) as { incoming_phone_numbers?: unknown[] };
+  return data.incoming_phone_numbers?.length !== 0;
+}
+
 export const twilioSmsRecipe: Recipe = {
   channel: "sms",
   name: "SMS (Twilio)",
@@ -47,12 +66,13 @@ export const twilioSmsRecipe: Recipe = {
         const token = await getCredential("sms", "auth_token");
         if (!sid || !token) throw new Error("Twilio credentials not found");
 
-        // Check if phone number already exists
-        const existing = await getCredential("sms", "phone_number");
-        if (existing) return; // Already have a number
-
-        // List available numbers in US
         const auth = Buffer.from(`${sid}:${token}`).toString("base64");
+
+        // Keep a saved number only if this account holds it: the account may have changed
+        const existing = await getCredential("sms", "phone_number");
+        if (existing && (await accountHasNumber(sid, auth, existing))) return;
+
+        // List the numbers on this account
         const res = await fetch(
           `https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers.json`,
           { headers: { Authorization: `Basic ${auth}` } },
@@ -143,6 +163,13 @@ export const twilioSmsRecipe: Recipe = {
         friendly_name?: string;
         status?: string;
       };
+      if (!(await accountHasNumber(sid, auth, phone))) {
+        return {
+          ok: false,
+          channel: "sms",
+          error: `${phone} is not on this Twilio account`,
+        };
+      }
       return {
         ok: true,
         channel: "sms",

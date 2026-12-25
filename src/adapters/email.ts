@@ -108,11 +108,15 @@ export class EmailAdapter implements ChannelAdapter {
 
   async setup(config: ChannelConfig): Promise<void> {
     this.apiKey =
+      config.credentials?.api_key ??
       config.credentials?.apiKey ??
+      (await getCredential("email", "api_key")) ??
       (await getCredential("email", "apiKey")) ??
       "";
     this.fromEmail =
+      config.credentials?.from_email ??
       config.credentials?.fromEmail ??
+      (await getCredential("email", "from_email")) ??
       (await getCredential("email", "fromEmail")) ??
       "";
     this.fromName =
@@ -121,11 +125,11 @@ export class EmailAdapter implements ChannelAdapter {
       "Agent";
 
     if (!this.apiKey || !this.fromEmail) {
-      throw new Error("Email adapter requires apiKey and fromEmail");
+      throw new Error("Email adapter requires api_key and from_email");
     }
 
-    // Validate API key
-    const res = await sendgridFetch(this.apiKey, "/user/profile");
+    // Validate API key. /scopes also answers a key limited to Mail Send; /user/profile does not
+    const res = await sendgridFetch(this.apiKey, "/scopes");
     if (!res.ok) {
       const text = await res.text();
       throw new Error(`SendGrid API key invalid: ${text}`);
@@ -203,7 +207,7 @@ export class EmailAdapter implements ChannelAdapter {
 
   async test(): Promise<{ ok: boolean; error?: string }> {
     try {
-      const res = await sendgridFetch(this.apiKey, "/user/profile");
+      const res = await sendgridFetch(this.apiKey, "/scopes");
       if (!res.ok) {
         return { ok: false, error: `API returned ${res.status}` };
       }
@@ -219,7 +223,7 @@ export class EmailAdapter implements ChannelAdapter {
   async status(): Promise<ChannelStatus> {
     const start = Date.now();
     try {
-      const res = await sendgridFetch(this.apiKey, "/user/profile");
+      const res = await sendgridFetch(this.apiKey, "/scopes");
       return {
         channel: "email",
         connected: this.connected && res.ok,

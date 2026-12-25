@@ -1,6 +1,31 @@
 import { getCredential, listCredentials } from "../lib/credentials.js";
 import type { Recipe } from "./types.js";
 
+/** Throws when Twilio answers that this account cannot take calls on the number */
+async function checkVoiceNumber(
+  sid: string,
+  auth: string,
+  phone: string,
+): Promise<void> {
+  const number = encodeURIComponent(phone.replace(/[^\d+]/g, ""));
+  const res = await fetch(
+    `https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers.json?PhoneNumber=${number}`,
+    { headers: { Authorization: `Basic ${auth}` } },
+  );
+  if (!res.ok) {
+    throw new Error(`Twilio API error: ${res.status}, could not look up ${phone}`);
+  }
+  const { incoming_phone_numbers: numbers } = (await res.json()) as {
+    incoming_phone_numbers?: Array<{ capabilities?: { voice?: boolean } }>;
+  };
+  if (numbers?.length === 0) {
+    throw new Error(`${phone} is not on this Twilio account`);
+  }
+  if (numbers?.[0]?.capabilities?.voice === false) {
+    throw new Error(`${phone} cannot take calls: it has no voice capability`);
+  }
+}
+
 export const voiceRecipe: Recipe = {
   channel: "voice",
   name: "Voice (Twilio + STT/TTS)",
@@ -78,6 +103,12 @@ export const voiceRecipe: Recipe = {
             `Twilio API error: ${res.status} — credentials may be invalid`,
           );
         }
+
+        const phone =
+          (await getCredential("voice", "phone_number")) ??
+          (await getCredential("sms", "phone_number"));
+        if (!phone) throw new Error("No phone_number configured");
+        await checkVoiceNumber(sid, auth, phone);
       },
     },
   ],
@@ -118,6 +149,7 @@ export const voiceRecipe: Recipe = {
           error: `Twilio API returned ${String(res.status)}`,
         };
       }
+      await checkVoiceNumber(sid, auth, phone);
       const hasTts = await getCredential("voice", "tts_api_key");
       return {
         ok: true,

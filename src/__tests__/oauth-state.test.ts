@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 // Never open a real browser from a test
-vi.mock("node:child_process", () => ({ exec: vi.fn() }));
+vi.mock("node:child_process", () => ({ exec: vi.fn(), execFile: vi.fn() }));
 
 import { startOAuthFlow } from "../lib/oauth-server.js";
 

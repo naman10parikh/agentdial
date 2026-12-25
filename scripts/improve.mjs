@@ -36,7 +36,11 @@ function review() {
   const failures = (report.testResults ?? []).flatMap((file) =>
     (file.assertionResults ?? []).filter((a) => a.status === "failed").map((a) => a.fullName ?? a.title),
   );
-  return { passed: report.numPassedTests ?? 0, failed: report.numFailedTests ?? 0, failures };
+  // A file that cannot load has no failed test to count; only the exit code shows it.
+  if (res.status !== 0 && !failures.length) {
+    failures.push(`an eval file did not run (exit ${res.status}); see \`npm run eval\``);
+  }
+  return { passed: report.numPassedTests ?? 0, failed: Math.max(report.numFailedTests ?? 0, failures.length), failures };
 }
 
 const newer = (a, b) => {

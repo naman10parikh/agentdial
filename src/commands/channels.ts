@@ -103,7 +103,8 @@ export async function cmdChannelRemove(rawChannel: string): Promise<void> {
   const config = await loadConfig();
   const channels = config.channels ?? {};
 
-  if (!channels[channel]) {
+  // Serve runs a channel with saved credentials unless it is saved as disabled
+  if (!channels[channel] && (await listCredentials(channel)).length === 0) {
     warn(`Channel ${channel} is not configured.`);
     return;
   }
@@ -122,7 +123,8 @@ export async function cmdChannelList(): Promise<void> {
 
   const rows = SUPPORTED_CHANNELS.map((ch) => {
     const isConfigured = configured.includes(ch);
-    const isEnabled = channelConfigs[ch]?.enabled ?? false;
+    // Serve runs a configured channel unless it is saved as disabled
+    const isEnabled = channelConfigs[ch]?.enabled ?? isConfigured;
     const isFree = FREE_CHANNELS.has(ch);
 
     return {

@@ -1,4 +1,5 @@
 import type { ChannelType } from "../adapters/types.js";
+import { loadConfig } from "../lib/config.js";
 import { listConfiguredChannels, listCredentials } from "../lib/credentials.js";
 import { FRICTION_LABELS } from "./types.js";
 import type { Recipe, RecipeStatus, RecipeVerifyResult } from "./types.js";
@@ -38,6 +39,21 @@ export function getRecipeChannels(): ChannelType[] {
   return Array.from(RECIPE_REGISTRY.keys());
 }
 
+/** Verify one channel. `channels remove` keeps the credentials, but the gateway refuses the channel. */
+export async function verifyRecipe(
+  recipe: Recipe,
+): Promise<RecipeVerifyResult> {
+  const { channels } = await loadConfig();
+  if (channels?.[recipe.channel]?.enabled === false) {
+    return {
+      ok: false,
+      channel: recipe.channel,
+      error: `Channel is disabled. Run: agentdial channels add ${recipe.channel}`,
+    };
+  }
+  return recipe.verify();
+}
+
 // ── Recipe Status ──
 
 export async function getRecipeStatus(recipe: Recipe): Promise<RecipeStatus> {
@@ -47,7 +63,7 @@ export async function getRecipeStatus(recipe: Recipe): Promise<RecipeStatus> {
   let verified = false;
   if (isConfigured) {
     try {
-      const result = await recipe.verify();
+      const result = await verifyRecipe(recipe);
       verified = result.ok;
     } catch {
       verified = false;
@@ -157,7 +173,7 @@ export async function runRecipe(
   // Verify
   let verified: RecipeVerifyResult | null = null;
   try {
-    verified = await recipe.verify();
+    verified = await verifyRecipe(recipe);
   } catch (err) {
     errors.push(
       `Verification failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -192,7 +208,7 @@ export async function verifyAllRecipes(): Promise<RecipeVerifyResult[]> {
     }
 
     try {
-      results.push(await recipe.verify());
+      results.push(await verifyRecipe(recipe));
     } catch (err) {
       results.push({
         ok: false,

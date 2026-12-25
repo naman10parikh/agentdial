@@ -224,10 +224,9 @@ export class VoiceAdapter implements ChannelAdapter {
     try {
       await twilioFetch(this.accountSid, this.authToken, ".json");
 
-      // Verify voice provider credentials exist
-      const providerMeta = VOICE_PROVIDERS.find(
-        (p) => p.id === this.voiceProvider,
-      );
+      // Verify the chosen provider's credentials exist; with none chosen, Twilio's built-in voice needs none
+      const chosen = await getCredential("voice", "voice_provider");
+      const providerMeta = VOICE_PROVIDERS.find((p) => p.id === chosen);
       if (providerMeta) {
         for (const key of providerMeta.credentialKeys) {
           const val = await getCredential("voice", key);

@@ -36,6 +36,7 @@ export async function cmdStatus(opts: { json?: boolean }): Promise<void> {
 
   // Identity
   let identityStatus: StatusOutput["identity"] = null;
+  let identityError: string | null = null;
   if (existsSync(identityPath)) {
     try {
       const identity = await parseIdentity(identityPath);
@@ -47,8 +48,8 @@ export async function cmdStatus(opts: { json?: boolean }): Promise<void> {
         version: identity.version,
         channels: enabledCount,
       };
-    } catch {
-      identityStatus = null;
+    } catch (err) {
+      identityError = err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -59,7 +60,8 @@ export async function cmdStatus(opts: { json?: boolean }): Promise<void> {
     const chConfig = config.channels?.[ch];
     channelStatuses.push({
       name: ch,
-      enabled: chConfig?.enabled ?? false,
+      // Serve runs a configured channel unless it is saved as disabled
+      enabled: chConfig?.enabled ?? true,
       credentials: creds.length,
     });
   }
@@ -85,6 +87,10 @@ export async function cmdStatus(opts: { json?: boolean }): Promise<void> {
   if (identityStatus) {
     success(`${identityStatus.name} v${identityStatus.version}`);
     info(`${String(identityStatus.channels)} channels enabled in IDENTITY.md`);
+  } else if (identityError) {
+    // Do not send the user to setup here: it writes a new file over one it cannot read
+    error(`Could not read ${identityPath}: ${identityError}`);
+    info("Fix the file by hand. `agentdial setup` would replace it.");
   } else {
     warn("No IDENTITY.md found. Run `agentdial setup` to create one.");
   }

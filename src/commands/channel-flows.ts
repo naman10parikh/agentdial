@@ -332,7 +332,11 @@ export async function setupTwilio(
     const phone = await autoBuyNumber(rl, sid, authToken);
     if (phone) {
       success(
-        `3 channels enabled: SMS, WhatsApp, Voice on ${formatPhone(phone)}`,
+        `Number saved for SMS, WhatsApp and Voice: ${formatPhone(phone)}`,
+      );
+      // Only the channel being added is turned on; one the user removed must stay off
+      info(
+        "A channel you removed stays off until you run: agentdial channels add <channel>",
       );
       return true;
     }

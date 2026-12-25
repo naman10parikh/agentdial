@@ -181,10 +181,17 @@ program
   .description("Authenticate with AgentDial via Clerk OAuth")
   .option("--skip-provision", "Skip auto-provisioning channels after login")
   .option("--clerk-url <url>", "Override Clerk frontend API URL")
-  .action(async (opts: { skipProvision?: boolean; clerkUrl?: string }) => {
-    const { cmdLogin } = await import("./commands/login.js");
-    await cmdLogin(opts);
-  });
+  .option("--clerk-client-id <id>", "Override the OAuth client ID sent to Clerk")
+  .action(
+    async (opts: {
+      skipProvision?: boolean;
+      clerkUrl?: string;
+      clerkClientId?: string;
+    }) => {
+      const { cmdLogin } = await import("./commands/login.js");
+      await cmdLogin(opts);
+    },
+  );
 
 program
   .command("logout")

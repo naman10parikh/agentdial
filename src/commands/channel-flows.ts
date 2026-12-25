@@ -1,6 +1,4 @@
-import { exec } from "node:child_process";
 import { createInterface } from "node:readline/promises";
-import { platform } from "node:os";
 import chalk from "chalk";
 import { saveCredential, getCredential } from "../lib/credentials.js";
 import { TelegramAdapter } from "../adapters/telegram.js";
@@ -14,6 +12,7 @@ import {
   validateTelegramToken,
 } from "../lib/provisioning.js";
 import { startOAuthFlow } from "../lib/oauth-server.js";
+import { openBrowser } from "../lib/open-browser.js";
 import {
   buildSlackManifest,
   createSlackApp,
@@ -24,13 +23,6 @@ import type { ChannelType } from "../adapters/types.js";
 // ── Shared Helpers ──
 
 type RL = ReturnType<typeof createInterface>;
-
-function openBrowser(url: string): void {
-  const cmd = platform() === "darwin" ? "open" : "xdg-open";
-  exec(`${cmd} "${url}"`, () => {
-    /* intentionally silent — browser open is best-effort */
-  });
-}
 
 async function ask(rl: RL, prompt: string, fallback?: string): Promise<string> {
   const suffix = fallback ? ` (${fallback})` : "";

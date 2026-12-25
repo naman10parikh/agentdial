@@ -8,6 +8,7 @@ import { startOAuthFlow } from "../lib/oauth-server.js";
 
 describe("startOAuthFlow browser open", () => {
   it("hands the URL to the opener as one argument, never to a shell", async () => {
+    vi.stubEnv("BROWSER", ""); // the tests switch the opener off; child_process is a stand-in here
     const port = 8700 + Math.floor(Math.random() * 90);
     const authorizeUrl =
       "https://auth.example.com/$(touch pwned)/authorize?state=s1";

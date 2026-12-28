@@ -18,11 +18,16 @@ vi.mock("../lib/constants.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../lib/gateway.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/gateway.js")>()),
-  routeMessage: async () => ({ text: "pong" }),
+const { toAgent } = vi.hoisted(() => ({
+  toAgent: vi.fn(async (_msg: unknown) => ({ text: "pong" })),
 }));
 
+vi.mock("../lib/gateway.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/gateway.js")>()),
+  routeMessage: toAgent,
+}));
+
+import { GatewayMessageSchema } from "../adapters/types.js";
 import { cmdServe, isTrustedCaller } from "../commands/serve.js";
 import { saveCredential } from "../lib/credentials.js";
 import { validateSvixSignature } from "../lib/webhook-validation.js";
@@ -156,6 +161,16 @@ describe("serve POST /message sign-in", () => {
     } as unknown as IncomingMessage;
     expect(isTrustedCaller(req)).toBe(true);
     expect(isTrustedCaller(req, true)).toBe(false);
+  });
+});
+
+describe("serve POST /message with less than a full GatewayMessage", () => {
+  it("fills it in, and gives the agent the types it expects", async () => {
+    const short = { text: "hi", id: 7, userId: 42, timestamp: "today" };
+    expect((await post("/message", short)).status).toBe(200);
+    const [msg] = toAgent.mock.lastCall!;
+    expect(GatewayMessageSchema.parse(msg)).toEqual(msg);
+    expect(msg).toMatchObject({ id: "7", channel: "web", from: "42" });
   });
 });
 

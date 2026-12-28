@@ -1,5 +1,5 @@
 import { getCredential } from "../lib/credentials.js";
-import { twilioFetch } from "../lib/twilio.js";
+import { escapeXml, twilioFetch } from "../lib/twilio.js";
 import type {
   ChannelAdapter,
   ChannelConfig,
@@ -196,11 +196,4 @@ function parseMediaAttachments(
     }
   }
   return attachments.length > 0 ? attachments : undefined;
-}
-
-function escapeXml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }

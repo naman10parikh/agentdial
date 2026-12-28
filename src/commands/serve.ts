@@ -15,6 +15,7 @@ import {
   extractSystemPrompt,
 } from "../lib/built-in-agent.js";
 import { startTunnel } from "../lib/tunnel.js";
+import { escapeXml } from "../lib/twilio.js";
 import { banner, heading, success, error, info, warn } from "../lib/ui.js";
 import { DEFAULT_IDENTITY_FILE } from "../lib/constants.js";
 import { GatewayMessageSchema, ChannelTypeSchema } from "../adapters/types.js";
@@ -336,10 +337,7 @@ export async function cmdServe(opts: {
           res.end(JSON.stringify(payload));
         } else if (channel === "sms" || channel === "whatsapp") {
           // Twilio expects TwiML XML responses for SMS and WhatsApp
-          const escaped = String(formatted.payload.text)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;");
+          const escaped = escapeXml(String(formatted.payload.text));
           const twiml = `<?xml version="1.0" encoding="UTF-8"?><Response><Message>${escaped}</Message></Response>`;
           res.writeHead(200, { "Content-Type": "text/xml" });
           res.end(twiml);
@@ -392,15 +390,11 @@ export async function cmdServe(opts: {
             raw.channel ?? "web",
           );
           msg = {
-            id: (raw.id as string) ?? randomUUID(),
+            id: String(raw.id ?? randomUUID()),
             channel: channelResult.success ? channelResult.data : "web",
-            from:
-              (raw.from as string) ??
-              (raw.senderId as string) ??
-              (raw.userId as string) ??
-              "anonymous",
+            from: String(raw.from ?? raw.senderId ?? raw.userId ?? "anonymous"),
             text: String(text),
-            timestamp: (raw.timestamp as number) ?? Date.now(),
+            timestamp: Number(raw.timestamp) || Date.now(),
           };
         }
 
@@ -755,16 +749,6 @@ function clipReply(text: string, channel: ChannelType): string {
     `${channel}: a reply of ${String(text.length)} characters was cut to ${String(max)}, the platform's limit.`,
   );
   return text.slice(0, max - 3).replace(/[\uD800-\uDBFF]$/, "") + "...";
-}
-
-/** Escape XML special characters for TwiML responses. */
-function escapeXml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /**

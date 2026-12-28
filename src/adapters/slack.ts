@@ -71,11 +71,7 @@ function buildBlocks(
         type: "header",
         text: { type: "plain_text", text: c.title },
       });
-      if (c.description)
-        blocks.push({
-          type: "section",
-          text: { type: "mrkdwn", text: c.description },
-        });
+      if (c.description) blocks.push(...sections(c.description));
       if (c.imageUrl)
         blocks.push({
           type: "image",
@@ -88,12 +84,17 @@ function buildBlocks(
   if (actions?.length) blocks.push(buttonRow(actions));
   if (!blocks.length) return undefined;
   // With blocks, Slack uses `text` only for notifications, so the reply goes in as
-  // sections too. A section holds at most 3000 characters.
-  const sections = (text.match(/[\s\S]{1,3000}/g) ?? []).map((t) => ({
+  // sections too.
+  return [...sections(text), ...blocks];
+}
+
+/** A section holds at most 3000 characters. None starts with the second half of an emoji. */
+export function sections(text: string): unknown[] {
+  const parts = text.match(/[\s\S]{1,3000}(?![\uDC00-\uDFFF])/g) ?? [];
+  return parts.map((t) => ({
     type: "section",
     text: { type: "mrkdwn", text: t },
   }));
-  return [...sections, ...blocks];
 }
 
 function buttonRow(actions: Action[]): unknown {

@@ -3,6 +3,8 @@ import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+const state = vi.hoisted(() => ({ reply: "It is noon." }));
+
 vi.mock("../lib/config.js", () => ({
   loadConfig: async () => ({}),
   updateConfig: async () => ({}),
@@ -15,7 +17,7 @@ vi.mock("../lib/credentials.js", () => ({
 }));
 vi.mock("../lib/gateway.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/gateway.js")>()),
-  routeMessage: async () => ({ text: "It is noon." }),
+  routeMessage: async () => ({ text: state.reply }),
 }));
 
 import { cmdServe } from "../commands/serve.js";
@@ -78,5 +80,15 @@ describe("serve: voice behind the owner's own public address", () => {
     });
     expect(twiml).toContain("It is noon.");
     expect(twiml).not.toContain("localhost");
+  });
+
+  it("speaks an answer that has a page break, which XML cannot hold", async () => {
+    state.reply = "Page 1\fPage 2";
+    const twiml = await call({
+      CallSid: "CA1",
+      From: "+15550001111",
+      SpeechResult: "read it to me",
+    });
+    expect(twiml).toContain(">Page 1 Page 2</Say>");
   });
 });

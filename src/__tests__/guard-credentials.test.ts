@@ -6,9 +6,13 @@ const HOOK = fileURLToPath(
   new URL("../../hooks/guard-credentials.cjs", import.meta.url),
 );
 
-function denied(tool: string, input: Record<string, string>): boolean {
+function denied(
+  tool: string,
+  input: Record<string, string>,
+  cwd = "/work",
+): boolean {
   const run = spawnSync(process.execPath, [HOOK], {
-    input: JSON.stringify({ tool_name: tool, tool_input: input }),
+    input: JSON.stringify({ tool_name: tool, tool_input: input, cwd }),
     encoding: "utf-8",
   });
   expect(run.status).toBe(0);
@@ -45,5 +49,27 @@ describe("guard-credentials hook", () => {
       true,
     );
     expect(denied("Grep", { path: "src" })).toBe(false);
+  });
+
+  it.each([
+    ["/home/u/.agentdial//auth.json", "/work"],
+    ["/home/u/.agentdial/./agent.json", "/work"],
+    ["/home/u/.agentdial/logs/../auth.json", "/work"],
+    ["/Users/u/.AgentDial/auth.json", "/work"],
+    ["agent.json", "/home/u/.agentdial"],
+  ])("denies Read of %s from %s: the same file, spelled another way", (path, cwd) => {
+    expect(denied("Read", { file_path: path }, cwd)).toBe(true);
+  });
+
+  it.each([
+    ["cat ~/.AgentDial/auth.json", "/work"],
+    ["cat agent.json", "/home/u/.agentdial"],
+    ["cat telegram.json", "/home/u/.agentdial/credentials"],
+  ])("denies: %s, run from %s", (command, cwd) => {
+    expect(denied("Bash", { command }, cwd)).toBe(true);
+  });
+
+  it("denies a Grep with no path from inside the folder", () => {
+    expect(denied("Grep", { pattern: "token" }, "/home/u/.agentdial")).toBe(true);
   });
 });

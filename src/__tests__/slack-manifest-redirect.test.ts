@@ -16,6 +16,7 @@ vi.mock("../lib/oauth-server.js", () => ({
 }));
 
 import { setupSlackOAuth } from "../commands/channel-flows.js";
+import { buildSlackManifest } from "../lib/slack-manifest.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -55,5 +56,12 @@ describe("setupSlackOAuth with a config token", () => {
     );
     expect(sent).toBeTruthy();
     expect(redirectUrls).toEqual([sent]);
+  });
+});
+
+describe("buildSlackManifest", () => {
+  it("cuts a long name without splitting an emoji", () => {
+    const { features } = buildSlackManifest(`${"a".repeat(34)}😀`, "");
+    expect(features.bot_user.display_name).toBe("a".repeat(34));
   });
 });

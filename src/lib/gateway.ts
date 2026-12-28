@@ -8,6 +8,7 @@ import type {
   GatewayMessage,
   GatewayResponse,
 } from "../adapters/types.js";
+import { sections } from "../adapters/slack.js";
 import { withRunLog } from "./run-log.js";
 
 // ── Normalize incoming messages from any channel ──
@@ -105,28 +106,29 @@ interface ChannelFormattedResponse {
   payload: Record<string, unknown>;
 }
 
-/** Twilio refuses a reply of 1600 characters or more. */
-const TWILIO_MAX_TEXT = 1599;
+/** Twilio refuses a reply of 1600 characters or more, Discord one of more than 2000. */
+const MAX_TEXT: Partial<Record<ChannelType, number>> = {
+  sms: 1599,
+  whatsapp: 1599,
+  discord: 2000,
+};
 
 /** Discord shows cards as embeds and voice has none; every other channel reads them as text. */
 function withCardText(
   response: GatewayResponse,
   channel: ChannelType,
 ): GatewayResponse {
-  if (!response.cards?.length || channel === "discord" || channel === "voice") {
-    return response;
-  }
   let text = response.text;
-  for (const card of response.cards) {
+  const cards =
+    channel === "discord" || channel === "voice" ? [] : response.cards;
+  for (const card of cards ?? []) {
     text += `\n\n${card.title}`;
     if (card.description) text += `\n${card.description}`;
   }
-  // Too many cards must not cost the reader the whole reply
-  if (
-    (channel === "sms" || channel === "whatsapp") &&
-    text.length > TWILIO_MAX_TEXT
-  ) {
-    text = text.slice(0, TWILIO_MAX_TEXT - 3) + "...";
+  // A reply that is too long must not cost the reader all of it
+  const max = MAX_TEXT[channel];
+  if (max && text.length > max) {
+    text = text.slice(0, max - 3).replace(/[\uD800-\uDBFF]$/, "") + "...";
   }
   return { ...response, text };
 }
@@ -180,7 +182,7 @@ export function formatResponse(
         payload: {
           text: validated.text,
           blocks: [
-            { type: "section", text: { type: "mrkdwn", text: validated.text } },
+            ...sections(validated.text),
             ...(validated.actions?.map((a) => ({
               type: "actions",
               elements: [

@@ -79,7 +79,15 @@ export async function startOAuthFlow(options: {
         return;
       }
 
-      const parsed = new URL(req.url, `http://localhost:${port}`);
+      let parsed: URL;
+      try {
+        parsed = new URL(req.url, `http://localhost:${port}`);
+      } catch {
+        // Not an address, "//" for one. Thrown from here, it would stop the whole program
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
       if (!parsed.pathname.endsWith("/callback")) {
         res.writeHead(404);
         res.end("Not found");

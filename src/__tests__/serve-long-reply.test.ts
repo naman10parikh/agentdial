@@ -102,3 +102,11 @@ describe("serve: replies over the platform's limit", () => {
     expect(await telegramReply()).toBe("Reminder set!");
   });
 });
+
+describe("serve: a reply with a character XML cannot hold", () => {
+  it.each(["sms", "whatsapp"])("still reaches the %s user", async (channel) => {
+    // A page break from a PDF and a color code from a terminal
+    state.reply = "Page 1\fPage 2 \x1b[31mred";
+    expect(await twilioReply(channel)).toBe("Page 1 Page 2  [31mred");
+  });
+});

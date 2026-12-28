@@ -38,6 +38,29 @@ describe("VapiVoiceAdapter callers with no phone number", () => {
     ]);
   });
 
+  it("takes a hidden number for no number: each call is its own sender", async () => {
+    const adapter = new VapiVoiceAdapter();
+    const handler = vi.fn().mockResolvedValue({ text: "ok" });
+    adapter.onMessage(handler);
+
+    // ANONYMOUS typed on a phone's keys: the same for every caller who hides the number
+    const customer = { number: "+266696687" };
+    for (const id of ["call-1", "call-2"]) {
+      await adapter.handleWebhook({
+        message: {
+          type: "conversation-update",
+          call: { id, customer },
+          conversation: [{ role: "user", content: "Hi" }],
+        },
+      });
+    }
+
+    expect(handler.mock.calls.map(([msg]) => msg.from)).toEqual([
+      "call-1",
+      "call-2",
+    ]);
+  });
+
   it("keeps the phone number as the sender when there is one", async () => {
     const adapter = new VapiVoiceAdapter();
     const handler = vi.fn().mockResolvedValue({ text: "ok" });

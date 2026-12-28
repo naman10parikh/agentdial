@@ -164,6 +164,18 @@ describe("serve POST /message sign-in", () => {
   });
 });
 
+describe("serve GET /health", () => {
+  it("names the agent's address, which can hold its key, to the owner only", async () => {
+    const health = async (headers: Record<string, string> = {}) =>
+      (await fetch(`${base}/health`, { headers })).text();
+    expect(await health()).toContain("http://127.0.0.1:9/agent");
+    for (const headers of [OUTSIDE, { Origin: "https://example.com" }]) {
+      expect(await health(headers)).toContain('"status":"ok"');
+      expect(await health(headers)).not.toContain("127.0.0.1:9");
+    }
+  });
+});
+
 describe("serve POST /message with less than a full GatewayMessage", () => {
   it("fills it in, and gives the agent the types it expects", async () => {
     const short = { text: "hi", id: 7, userId: 42, timestamp: "today" };

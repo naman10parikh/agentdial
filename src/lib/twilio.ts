@@ -32,6 +32,18 @@ export function escapeXml(text: string): string {
     .replace(/'/g, "&apos;");
 }
 
+/** What Twilio sends as the number of a caller who hides it: a word, or that word typed on a phone's keys. */
+const HIDDEN_NUMBER =
+  /^(?:anonymous|blocked|restricted|unavailable|unknown|\+(?:266696687|2562533|7378742833|86282452253|8656696))$/i;
+
+/** Who is calling. A call with no number is its own sender, so callers never share a history. */
+export function callerOf(
+  number: string | undefined,
+  callId: string | undefined,
+): string | undefined {
+  return number && !HIDDEN_NUMBER.test(number) ? number : callId;
+}
+
 export async function twilioFetch(
   accountSid: string,
   authToken: string,

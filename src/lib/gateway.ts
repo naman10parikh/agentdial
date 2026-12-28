@@ -10,6 +10,7 @@ import type {
 } from "../adapters/types.js";
 import { sections } from "../adapters/slack.js";
 import { withRunLog } from "./run-log.js";
+import { callerOf } from "./twilio.js";
 
 // ── Normalize incoming messages from any channel ──
 
@@ -56,7 +57,12 @@ export function normalizeMessage(
   // Telegram: from is nested in message.from.id or message.chat.id
   const telegramFrom = telegramMsg?.from as Record<string, unknown> | undefined;
   const telegramChat = telegramMsg?.chat as Record<string, unknown> | undefined;
+  const caller =
+    channel === "voice"
+      ? callerOf(raw.From as string | undefined, raw.CallSid as string)
+      : null;
   const from =
+    caller ??
     (telegramFrom?.id != null ? String(telegramFrom.id) : null) ??
     (telegramChat?.id != null ? String(telegramChat.id) : null) ??
     (raw.From as string) ?? // Twilio capital-F From
@@ -79,7 +85,10 @@ export function normalizeMessage(
     Date.now();
 
   const msg: GatewayMessage = {
-    id: (raw.nativeId as string) ?? randomUUID(),
+    // The platform's own ID, so that a message sent again can be told from a new one
+    id: String(
+      raw.nativeId ?? raw.update_id ?? raw.MessageSid ?? randomUUID(),
+    ),
     channel,
     from: String(from),
     text: String(text),
@@ -227,6 +236,31 @@ function telegramText(text: string): { text: string; parse_mode?: string } {
 }
 
 // ── Route message to agent backend ──
+
+/** How many answers are kept for a message that comes again. */
+const KEPT_ANSWERS = 1000;
+
+/**
+ * Ask the agent once per message. A platform sends a message again when the answer is slow or
+ * lost, and the agent must not act on it twice. After an error, the next delivery asks again.
+ */
+export function askOnce(
+  ask: (msg: GatewayMessage) => Promise<GatewayResponse>,
+): (msg: GatewayMessage) => Promise<GatewayResponse> {
+  const answers = new Map<string, Promise<GatewayResponse>>();
+  return (msg) => {
+    const key = JSON.stringify([msg.channel, msg.id, msg.from]);
+    let answer = answers.get(key);
+    if (!answer) {
+      answer = ask(msg);
+      answer.catch(() => answers.delete(key));
+      answers.set(key, answer);
+      const [oldest] = answers.keys();
+      if (answers.size > KEPT_ANSWERS && oldest) answers.delete(oldest);
+    }
+    return answer;
+  };
+}
 
 export async function routeMessage(
   msg: GatewayMessage,

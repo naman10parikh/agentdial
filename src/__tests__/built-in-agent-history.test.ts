@@ -47,4 +47,30 @@ describe("BuiltInAgent history", () => {
       "Book a table",
     ]);
   });
+
+  it("still answers long after two messages were sent at once", async () => {
+    // Like the model's API, refuse a conversation that starts with an answer
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const { messages } = JSON.parse(String(init!.body)) as {
+        messages: Array<{ role: string }>;
+      };
+      return messages[0]!.role === "user"
+        ? Response.json({ content: [{ type: "text", text: "ok" }] })
+        : new Response("first message must use the user role", { status: 400 });
+    });
+    const agent = new BuiltInAgent({
+      provider: "anthropic",
+      apiKey: "test-key",
+      systemPrompt: "test",
+    });
+
+    await Promise.all([
+      agent.handleMessage(message("Hi")),
+      agent.handleMessage(message("Book a table")),
+    ]);
+    for (let i = 0; i < 40; i++) {
+      const reply = await agent.handleMessage(message(`Message ${String(i)}`));
+      expect(reply.text).toBe("ok");
+    }
+  });
 });

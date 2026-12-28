@@ -1,4 +1,5 @@
 import { getCredential, saveCredential } from "../lib/credentials.js";
+import { callerOf } from "../lib/twilio.js";
 import type { ChannelType } from "./types.js";
 
 /** Credential channel key — uses "voice" since ChannelType is a fixed enum. */
@@ -226,8 +227,7 @@ export class VapiVoiceAdapter implements ChannelAdapter {
       const gwMsg: GatewayMessage = {
         id: msg.call?.id ?? `vapi-${Date.now()}`,
         channel: "voice",
-        // A call with no number is its own sender, so callers never share a history
-        from: msg.call?.customer?.number ?? msg.call?.id ?? "unknown",
+        from: callerOf(msg.call?.customer?.number, msg.call?.id) ?? "unknown",
         text: lastMsg.content,
         timestamp: Date.now(),
         metadata: {
@@ -246,7 +246,7 @@ export class VapiVoiceAdapter implements ChannelAdapter {
       const gwMsg: GatewayMessage = {
         id: msg.call?.id ?? `vapi-fn-${Date.now()}`,
         channel: "voice",
-        from: msg.call?.customer?.number ?? msg.call?.id ?? "unknown",
+        from: callerOf(msg.call?.customer?.number, msg.call?.id) ?? "unknown",
         text: `[function-call] ${msg.functionCall.name}: ${JSON.stringify(msg.functionCall.parameters)}`,
         timestamp: Date.now(),
         metadata: {

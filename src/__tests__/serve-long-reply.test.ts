@@ -25,6 +25,7 @@ vi.mock("../lib/gateway.js", async (importOriginal) => ({
 import { cmdServe } from "../commands/serve.js";
 
 let base = "";
+let updates = 0; // Telegram numbers each update, and the agent gets each one once
 
 function freePort(): Promise<number> {
   return new Promise((resolve) => {
@@ -74,7 +75,7 @@ async function telegramReply(): Promise<string> {
       "X-Telegram-Bot-Api-Secret-Token": "test-secret",
     },
     body: JSON.stringify({
-      update_id: 1,
+      update_id: ++updates,
       message: { from: { id: 7 }, chat: { id: 7 }, date: 1, text: "hi" },
     }),
   });

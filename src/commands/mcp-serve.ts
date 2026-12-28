@@ -639,8 +639,9 @@ async function handleGatewayStart(
   }
 
   const { createServer } = await import("node:http");
-  const { normalizeMessage, routeMessage, formatResponse } =
+  const { askOnce, normalizeMessage, routeMessage, formatResponse } =
     await import("../lib/gateway.js");
+  const askAgentOnce = askOnce((msg) => routeMessage(msg, finalAgentUrl));
   const { validateWebhook, isTrustedCaller, UNTRUSTED_CALLER } =
     await import("./serve.js");
   const { GatewayMessageSchema, ChannelTypeSchema: CTS } =
@@ -661,7 +662,12 @@ async function handleGatewayStart(
       if (req.url === "/health" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
-          JSON.stringify({ status: "ok", agentUrl: finalAgentUrl, port }),
+          JSON.stringify({
+            status: "ok",
+            // Its address can hold the agent's key: a web page must not read it
+            agentUrl: isTrustedCaller(req) ? finalAgentUrl : undefined,
+            port,
+          }),
         );
         return;
       }
@@ -701,7 +707,7 @@ async function handleGatewayStart(
             res.end(JSON.stringify({ error: "Message text is required" }));
             return;
           }
-          const response = await routeMessage(msg, finalAgentUrl);
+          const response = await askAgentOnce(msg);
           const formatted = formatResponse(response, chResult.data);
           res.writeHead(200, { "Content-Type": "application/json" });
           // Telegram sends the reply only when the body names a method and a chat

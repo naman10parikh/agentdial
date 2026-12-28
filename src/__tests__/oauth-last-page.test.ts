@@ -17,7 +17,7 @@ describe("the last page of a sign-in", () => {
 
     const error = encodeURIComponent("<script>alert(1)</script>");
     const res = await fetch(
-      `http://localhost:${String(port)}/callback?error=${error}`,
+      `http://127.0.0.1:${String(port)}/callback?error=${error}`,
     );
     const page = await res.text();
 

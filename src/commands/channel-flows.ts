@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import chalk from "chalk";
 import { saveCredential, getCredential } from "../lib/credentials.js";
@@ -514,7 +515,9 @@ export async function setupSlackOAuth(
       info("Opening browser to install app to your workspace...");
       const scopes =
         "chat:write,channels:read,im:read,im:write,im:history,users:read";
-      const authorizeUrl = `https://slack.com/oauth/v2/authorize?client_id=${app.clientId}&scope=${scopes}&redirect_uri=${encodeURIComponent(redirectUri)}`;
+      // startOAuthFlow refuses a reply that does not bring this state back
+      const state = randomBytes(16).toString("hex");
+      const authorizeUrl = `https://slack.com/oauth/v2/authorize?client_id=${app.clientId}&scope=${scopes}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`;
 
       const oauthResult = await startOAuthFlow({
         authorizeUrl,

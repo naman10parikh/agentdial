@@ -11,7 +11,7 @@
 import { readFile, writeFile, mkdir, unlink, chmod } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { CONFIG_DIR } from "./constants.js";
 import { getCredential, saveCredential } from "./credentials.js";
@@ -70,6 +70,8 @@ export const AuthSessionSchema = z.object({
       sendGridSubuserId: z.string().optional(),
     })
     .optional(),
+  /** The server that issued these tokens; a session saved by an older version has none */
+  clerkConfig: ClerkConfigSchema.optional(),
 });
 
 export type AuthSession = z.infer<typeof AuthSessionSchema>;
@@ -129,10 +131,15 @@ export async function loadAuthSession(): Promise<AuthSession | null> {
 
 export async function saveAuthSession(session: AuthSession): Promise<void> {
   if (!existsSync(CONFIG_DIR)) {
-    await mkdir(CONFIG_DIR, { recursive: true });
+    await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
   }
-  await writeFile(AUTH_FILE, JSON.stringify(session, null, 2) + "\n", "utf-8");
-  await chmod(AUTH_FILE, 0o600);
+  // It holds the login tokens: owner-only from creation, and chmod for an older folder or file
+  await chmod(CONFIG_DIR, 0o700);
+  if (existsSync(AUTH_FILE)) await chmod(AUTH_FILE, 0o600);
+  await writeFile(AUTH_FILE, JSON.stringify(session, null, 2) + "\n", {
+    encoding: "utf-8",
+    mode: 0o600,
+  });
 }
 
 export async function clearAuthSession(): Promise<void> {
@@ -185,6 +192,8 @@ export async function login(options?: LoginOptions): Promise<AuthSession> {
   const port = options?.callbackPort ?? AUTH_CALLBACK_PORT;
   const redirectUri = `http://localhost:${String(port)}/callback`;
   const state = randomBytes(16).toString("hex");
+  // PKCE: a stolen code is useless without this value, which only the token request carries
+  const codeVerifier = randomBytes(32).toString("base64url");
 
   // Build authorization URL
   const authorizeParams = new URLSearchParams({
@@ -192,6 +201,10 @@ export async function login(options?: LoginOptions): Promise<AuthSession> {
     client_id: config.publishableKey,
     redirect_uri: redirectUri,
     state,
+    code_challenge: createHash("sha256")
+      .update(codeVerifier)
+      .digest("base64url"),
+    code_challenge_method: "S256",
     scope: "profile email",
   });
 
@@ -218,6 +231,7 @@ export async function login(options?: LoginOptions): Promise<AuthSession> {
     config,
     result.code,
     redirectUri,
+    codeVerifier,
   );
 
   // Fetch user info
@@ -230,6 +244,7 @@ export async function login(options?: LoginOptions): Promise<AuthSession> {
     userId: userInfo.userId,
     email: userInfo.email,
     name: userInfo.name,
+    clerkConfig: config,
   };
 
   await saveAuthSession(session);
@@ -256,12 +271,14 @@ async function exchangeCodeForTokens(
   config: ClerkConfig,
   code: string,
   redirectUri: string,
+  codeVerifier: string,
 ): Promise<TokenResponse> {
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
     redirect_uri: redirectUri,
     client_id: config.publishableKey,
+    code_verifier: codeVerifier,
   });
 
   const res = await fetch(`${config.frontendApi}${config.tokenEndpoint}`, {
@@ -291,7 +308,7 @@ async function refreshAccessToken(
 ): Promise<AuthSession | null> {
   if (!session.refreshToken) return null;
 
-  const config = ClerkConfigSchema.parse({});
+  const config = session.clerkConfig ?? ClerkConfigSchema.parse({});
   const body = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: session.refreshToken,

@@ -15,7 +15,7 @@ describe("startOAuthFlow state check", () => {
     });
     await new Promise((r) => setTimeout(r, 200));
 
-    const base = `http://localhost:${String(port)}/callback`;
+    const base = `http://127.0.0.1:${String(port)}/callback`;
     const missing = await fetch(`${base}?code=forged`);
     expect(missing.status).toBe(400);
     const wrong = await fetch(`${base}?code=forged&state=bad-state`);
@@ -24,5 +24,28 @@ describe("startOAuthFlow state check", () => {
     const real = await fetch(`${base}?code=real&state=good-state`);
     expect(real.status).toBe(200);
     await expect(flow).resolves.toEqual({ code: "real", state: "good-state" });
+  });
+
+  it("lets only an error with the state it sent end the login", async () => {
+    const port = 8200 + Math.floor(Math.random() * 500);
+    const flow = startOAuthFlow({
+      authorizeUrl: "https://auth.example.com/authorize?state=good-state",
+      port,
+      timeout: 5000,
+    });
+    const ended = vi.fn();
+    flow.catch(ended);
+    await new Promise((r) => setTimeout(r, 200));
+
+    const base = `http://127.0.0.1:${String(port)}/callback`;
+    for (const forged of ["", "&state=bad-state"]) {
+      const res = await fetch(`${base}?error=access_denied${forged}`);
+      expect(res.status).toBe(400);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(ended).not.toHaveBeenCalled();
+    }
+
+    await fetch(`${base}?error=access_denied&state=good-state`);
+    await expect(flow).rejects.toThrow("OAuth error: access_denied");
   });
 });

@@ -12,7 +12,7 @@ describe("startOAuthFlow without a browser", () => {
     const authorizeUrl = "https://auth.example.com/authorize?state=s1";
     const flow = startOAuthFlow({ authorizeUrl, port, timeout: 5000 });
     await new Promise((r) => setTimeout(r, 200));
-    await fetch(`http://localhost:${String(port)}/callback?code=c1&state=s1`);
+    await fetch(`http://127.0.0.1:${String(port)}/callback?code=c1&state=s1`);
     await flow;
 
     const printed = stderr.mock.calls.flat().join("\n");

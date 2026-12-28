@@ -166,7 +166,7 @@ export class VapiVoiceAdapter implements ChannelAdapter {
         serverUrl: opts.serverUrl,
         model: {
           provider: "anthropic",
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-5-5",
         },
       }),
     });

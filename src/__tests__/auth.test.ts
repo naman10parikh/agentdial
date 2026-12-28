@@ -156,7 +156,7 @@ describe("OAuth callback server", () => {
 
     // Simulate the OAuth callback
     await fetch(
-      `http://localhost:${port}/callback?code=auth-code-abc&state=${state}`,
+      `http://127.0.0.1:${port}/callback?code=auth-code-abc&state=${state}`,
     );
 
     const result = await flowPromise;
@@ -178,7 +178,7 @@ describe("OAuth callback server", () => {
     await new Promise((r) => setTimeout(r, 200));
 
     // Send callback without code — should NOT resolve the promise
-    const res = await fetch(`http://localhost:${port}/callback`);
+    const res = await fetch(`http://127.0.0.1:${port}/callback`);
     expect(res.status).toBe(400);
 
     // The flow should timeout since no valid code was received
@@ -203,7 +203,7 @@ describe("OAuth callback server", () => {
     await new Promise((r) => setTimeout(r, 200));
 
     // Simulate an OAuth error callback
-    await fetch(`http://localhost:${port}/callback?error=access_denied`);
+    await fetch(`http://127.0.0.1:${port}/callback?error=access_denied`);
 
     const err = await catchPromise;
     expect(err).toBeInstanceOf(Error);

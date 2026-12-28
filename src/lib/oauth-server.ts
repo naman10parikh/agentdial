@@ -90,6 +90,13 @@ export async function startOAuthFlow(options: {
       const state = parsed.searchParams.get("state") ?? undefined;
       const error = parsed.searchParams.get("error");
 
+      // A callback without the state we sent is not ours: refuse it and keep waiting
+      if (expectedState && state !== expectedState) {
+        res.writeHead(400, { "Content-Type": "text/html" });
+        res.end("<h1>State mismatch</h1>");
+        return;
+      }
+
       if (error) {
         finish(res, 400, `<h1>Authorization failed: ${escapeHtml(error)}</h1>`, () =>
           reject(new Error(`OAuth error: ${error}`)),
@@ -103,17 +110,11 @@ export async function startOAuthFlow(options: {
         return;
       }
 
-      // A callback without the state we sent is not ours: refuse it and keep waiting
-      if (expectedState && state !== expectedState) {
-        res.writeHead(400, { "Content-Type": "text/html" });
-        res.end("<h1>State mismatch</h1>");
-        return;
-      }
-
       finish(res, 200, successHtml, () => resolve({ code, state }));
     });
 
-    server.listen(port, () => {
+    // This machine only: a browser finds it at the localhost redirect address
+    server.listen(port, "127.0.0.1", () => {
       // stderr, because stdout carries the MCP protocol when auth_login runs this
       console.error(
         `  If the browser doesn't open, visit: ${options.authorizeUrl}`,

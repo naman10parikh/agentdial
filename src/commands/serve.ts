@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { loadConfig, updateConfig } from "../lib/config.js";
 import { parseIdentity } from "../lib/identity.js";
 import {
+  askOnce,
   normalizeMessage,
   routeMessage,
   formatResponse,
@@ -153,6 +154,13 @@ export async function cmdServe(opts: {
     }
     return routeMessage(msg, agentUrl!);
   }
+  const getResponseOnce = askOnce(getResponse);
+
+  /** `channels remove` keeps the credentials and turns the channel off, also while the gateway runs */
+  async function isDisabled(channel: ChannelType): Promise<boolean> {
+    const { channels } = await loadConfig();
+    return channels?.[channel]?.enabled === false;
+  }
 
   // ── HTTP Server ──
   const server = createServer(async (req, res) => {
@@ -174,7 +182,10 @@ export async function cmdServe(opts: {
         JSON.stringify({
           status: "ok",
           mode: builtInAgent ? "built-in" : "proxy",
-          agentUrl: agentUrl ?? null,
+          // Its address can hold the agent's key, and anyone can ask: only the owner sees it
+          agentUrl: isTrustedCaller(req, Boolean(opts.tunnel))
+            ? (agentUrl ?? null)
+            : undefined,
           tunnel: tunnelUrl ?? null,
         }),
       );
@@ -194,14 +205,12 @@ export async function cmdServe(opts: {
 
       const channel: ChannelType = channelResult.data;
 
-      // `channels remove` keeps the credentials and turns the channel off here
-      if (config.channels?.[channel]?.enabled === false) {
-        res.writeHead(403, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: "Channel is disabled" }));
-        return;
-      }
-
       try {
+        if (await isDisabled(channel)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Channel is disabled" }));
+          return;
+        }
         const rawBody = await readBody(req);
 
         // Parse body based on content-type (Twilio sends form-encoded, not JSON)
@@ -287,7 +296,7 @@ export async function cmdServe(opts: {
           const { AgentMailAdapter } =
             await import("../adapters/email-agentmail.js");
           const amAdapter = new AgentMailAdapter();
-          amAdapter.onMessage(async (m) => getResponse(m));
+          amAdapter.onMessage(getResponseOnce);
           const amResponse = await amAdapter.handleWebhook(amPayload);
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify(amResponse ?? { ok: true }));
@@ -314,7 +323,7 @@ export async function cmdServe(opts: {
           return;
         }
 
-        const answer = await getResponse(msg);
+        const answer = await getResponseOnce(msg);
         const response = { ...answer, text: clipReply(answer.text, channel) };
         const formatted = formatResponse(response, channel);
 
@@ -446,7 +455,10 @@ export async function cmdServe(opts: {
     }
 
     // Auto-connect WebSocket-based adapters (Discord, Slack)
-    void connectWebSocketAdapters(getResponse);
+    void connectWebSocketAdapters(async (msg) => {
+      if (await isDisabled(msg.channel)) throw new Error("Channel is disabled");
+      return getResponse(msg);
+    });
 
     // Auto-register webhooks for configured channels
     if (tunnelUrl) {

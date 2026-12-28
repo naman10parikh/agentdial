@@ -127,6 +127,8 @@ export class BuiltInAgent {
     // Trim history if over limit
     if (history.length > this.config.maxHistory * 2) {
       history.splice(0, history.length - this.config.maxHistory * 2);
+      // Two quick messages can leave an answer in front, and the model refuses to start with one
+      while (history[0]?.role === "assistant") history.shift();
     }
 
     return { text: assistantText };

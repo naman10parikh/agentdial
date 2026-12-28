@@ -115,6 +115,7 @@ release level: `feat(channel): <name>`, `feat(adapter): <platform>`, `feat(skill
 - `POST /message`, and any webhook with no platform signature, needs `Authorization: Bearer <token>` with the
   value of `AGENTDIAL_GATEWAY_TOKEN`. With no token set, only a direct call from the same machine is let in,
   never one through a tunnel or from a web page. If you run your own reverse proxy, set the token.
+  `GET /health` answers anyone, but names the agent's URL only to a caller that passes this check.
 - The gateway started by the MCP tool `gateway_start` makes the same checks and listens on 127.0.0.1 only.
   `serve` still listens on every network interface.
 - Never add live API calls to the tests; keep them mocked and deterministic.

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { BuiltInAgent } from "../lib/built-in-agent.js";
+import { normalizeMessage } from "../lib/gateway.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -63,6 +64,26 @@ describe("BuiltInAgent history for messages that name no sender", () => {
     expect(String(model.mock.calls[1]![1]!.body)).toContain("5 Elm St");
     expect(String(model.mock.calls[2]![1]!.body)).not.toContain("5 Elm St");
   });
+
+  // Twilio sends "+266696687", ANONYMOUS typed on a phone's keys, for each caller who hides the number
+  it.each(["+266696687", "Restricted", ""])(
+    "keeps two calls from the hidden number %j apart, and remembers each",
+    async (From) => {
+      const model = mockModel();
+      const agent = newAgent();
+      const call = (CallSid: string, SpeechResult: string) =>
+        agent.handleMessage(
+          normalizeMessage({ From, CallSid, SpeechResult }, "voice"),
+        );
+
+      await call("CA1", "I live at 5 Elm St");
+      await call("CA2", "What do you know about me?");
+      await call("CA1", "Send a taxi");
+
+      expect(String(model.mock.calls[1]![1]!.body)).not.toContain("5 Elm St");
+      expect(String(model.mock.calls[2]![1]!.body)).toContain("5 Elm St");
+    },
+  );
 
   it("still remembers a named sender", async () => {
     const model = mockModel();

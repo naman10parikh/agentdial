@@ -62,5 +62,13 @@ describe("gateway_start Telegram webhook", () => {
       chat_id: 42,
       text: "pong",
     });
+
+    // A web page must not read the agent's address, which can hold its key
+    const health = async (headers: Record<string, string> = {}) =>
+      (await fetch(`http://127.0.0.1:${String(port)}/health`, { headers })).text();
+    expect(await health()).toContain("127.0.0.1:9");
+    expect(await health({ Origin: "https://example.com" })).not.toContain(
+      "127.0.0.1:9",
+    );
   });
 });

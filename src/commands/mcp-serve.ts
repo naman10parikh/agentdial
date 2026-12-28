@@ -53,7 +53,10 @@ interface McpResponse {
   error?: { code: number; message: string };
 }
 
-type ToolResult = { content: Array<{ type: string; text: string }> };
+type ToolResult = {
+  content: Array<{ type: string; text: string }>;
+  isError?: true;
+};
 
 // ── Tool Definitions ──
 
@@ -357,16 +360,21 @@ async function runTool(
       case "send_message":
         return await handleSendMessage(args);
       default:
-        return text(`Unknown tool: ${name}`);
+        return failed(`Unknown tool: ${name}`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return text(`ERROR: ${msg}`);
+    return failed(`ERROR: ${msg}`);
   }
 }
 
 function text(content: string): ToolResult {
   return { content: [{ type: "text", text: content }] };
+}
+
+/** The same, marked as a failure: without the mark a client takes the text for a success. */
+function failed(content: string): ToolResult {
+  return { ...text(content), isError: true };
 }
 
 function validateChannel(raw: unknown): ChannelType {
@@ -760,7 +768,7 @@ async function handleGatewayStart(
     });
 
     server.on("error", (err) => {
-      resolvePromise(text(`ERROR starting gateway: ${err.message}`));
+      resolvePromise(failed(`ERROR starting gateway: ${err.message}`));
     });
   });
 }
@@ -862,7 +870,8 @@ async function handleAuthProvision(
 ): Promise<ToolResult> {
   const { autoProvision, loadAuthSession } = await import("../lib/auth.js");
   const session = await loadAuthSession();
-  if (!session) return text("ERROR: Not authenticated. Use auth_login first.");
+  if (!session)
+    return failed("ERROR: Not authenticated. Use auth_login first.");
 
   const agentName = (args["agent_name"] as string) ?? "Agent";
   const skipEmail = (args["skip_email"] as boolean) ?? false;
@@ -948,9 +957,8 @@ async function handleSendMessage(
   if (!text_) throw new Error("'text' is required");
 
   // Build a synthetic GatewayMessage representing the outbound intent.
-  const { normalizeMessage, routeMessage, formatResponse } = await import(
-    "../lib/gateway.js"
-  );
+  const { normalizeMessage, routeMessage, formatResponse } =
+    await import("../lib/gateway.js");
 
   const raw: Record<string, unknown> = {
     text: text_,
@@ -1039,7 +1047,10 @@ process.stdin.on("data", (chunk: string) => {
         }
       });
     } catch {
-      // Skip malformed messages
+      const error = { code: -32700, message: "Parse error" };
+      process.stdout.write(
+        JSON.stringify({ jsonrpc: "2.0", id: null, error }) + "\n",
+      );
     }
   }
 });
@@ -1084,6 +1095,14 @@ async function handleRequest(
         name: string;
         arguments?: Record<string, unknown>;
       };
+      if (!TOOLS.some((tool) => tool.name === params.name)) {
+        const message = `Unknown tool: ${JSON.stringify(params.name)}`;
+        return {
+          jsonrpc: "2.0",
+          id: request.id,
+          error: { code: -32602, message },
+        };
+      }
       const toolResult = await handleToolCall(
         params.name,
         params.arguments ?? {},

@@ -41,6 +41,22 @@ it("refuses a line that is JSON but no request, and goes on", async () => {
   for (const line of ["null", "12", "[]"]) {
     expect(await send(line)).toContain('"code":-32600');
   }
+  expect(await send("not JSON")).toContain('"code":-32700');
+});
+
+it("says that a call failed: an unknown tool, and a tool that cannot do it", async () => {
+  const call = (params: unknown) =>
+    send(
+      JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params }),
+    );
+  for (const params of [{ name: "toString" }, { name: { a: 1 } }, "x"]) {
+    expect(await call(params)).toContain('"code":-32602');
+  }
+  const refused = await call({
+    name: "channel_add",
+    arguments: { channel: "fax" },
+  });
+  expect(refused).toContain('"isError":true');
 });
 
 it("answers a tool call without params", async () => {

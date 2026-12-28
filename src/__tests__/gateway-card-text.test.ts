@@ -63,6 +63,29 @@ describe("formatResponse with cards", () => {
       expect(text.startsWith("Here they are:\n\nTable 0\n")).toBe(true);
     },
   );
+
+  it.each(["sms", "whatsapp"] as const)(
+    "cuts a long %s reply, with or without a card, and never through an emoji",
+    (channel) => {
+      const emoji = "😀".repeat(1000);
+      const card = { title: "Hi", description: emoji };
+      const withCard = formatResponse({ text: "", cards: [card] }, channel);
+      expect(withCard.payload.text).toBe(`\n\nHi\n${"😀".repeat(795)}...`);
+      const alone = formatResponse({ text: `a${emoji}` }, channel);
+      expect(alone.payload.text).toBe(`a${"😀".repeat(797)}...`);
+    },
+  );
+
+  it("keeps a long reply within what Discord and Slack take", () => {
+    const text = "😀".repeat(2000);
+    const { content } = formatResponse({ text }, "discord").payload;
+    expect(content).toBe(`${"😀".repeat(998)}...`);
+    const { blocks } = formatResponse({ text }, "slack").payload as {
+      blocks: Array<{ text: { text: string } }>;
+    };
+    const parts = ["😀".repeat(1500), "😀".repeat(500)];
+    expect(blocks.map((b) => b.text.text)).toEqual(parts);
+  });
 });
 
 describe("serve SMS webhook", () => {

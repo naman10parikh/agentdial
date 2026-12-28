@@ -82,8 +82,8 @@ export function buildSlackManifest(
   agentName: string,
   agentDescription: string,
 ): SlackManifest {
-  const displayName =
-    agentName.length > 35 ? agentName.slice(0, 35) : agentName;
+  // Never cut through an emoji
+  const displayName = agentName.slice(0, 35).replace(/[\uD800-\uDBFF]$/, "");
 
   return {
     display_information: {

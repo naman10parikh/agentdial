@@ -48,7 +48,7 @@ interface McpRequest {
 
 interface McpResponse {
   jsonrpc: "2.0";
-  id: number | string;
+  id: number | string | null;
   result?: unknown;
   error?: { code: number; message: string };
 }
@@ -1032,7 +1032,7 @@ process.stdin.on("data", (chunk: string) => {
     if (!trimmed) continue;
 
     try {
-      const request: McpRequest = JSON.parse(trimmed);
+      const request = JSON.parse(trimmed) as McpRequest | null;
       void handleRequest(request).then((response) => {
         if (response) {
           process.stdout.write(JSON.stringify(response) + "\n");
@@ -1044,7 +1044,19 @@ process.stdin.on("data", (chunk: string) => {
   }
 });
 
-async function handleRequest(request: McpRequest): Promise<McpResponse | null> {
+async function handleRequest(
+  request: McpRequest | null,
+): Promise<McpResponse | null> {
+  // null, a number or a list is JSON but not a request, and reading null stopped the server
+  if (typeof request?.method !== "string") {
+    return {
+      jsonrpc: "2.0",
+      id: request?.id ?? null,
+      error: { code: -32600, message: "Invalid request" },
+    };
+  }
+  // A notification, such as notifications/cancelled, gets no answer
+  if (request.id === undefined) return null;
   switch (request.method) {
     case "initialize":
       return {
@@ -1068,7 +1080,7 @@ async function handleRequest(request: McpRequest): Promise<McpResponse | null> {
       };
 
     case "tools/call": {
-      const params = request.params as {
+      const params = (request.params ?? {}) as {
         name: string;
         arguments?: Record<string, unknown>;
       };

@@ -18,6 +18,20 @@ export function basicAuth(sid: string, token: string): string {
   return `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 }
 
+/**
+ * Text for a TwiML reply. XML cannot hold most control characters, even escaped: over one of them
+ * (a terminal color code, a page break) Twilio cannot read the reply at all, so each becomes a space.
+ */
+export function escapeXml(text: string): string {
+  return text
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 export async function twilioFetch(
   accountSid: string,
   authToken: string,

@@ -150,7 +150,9 @@ export class DiscordAdapter implements ChannelAdapter {
         if (card.description) content += `\n${card.description}`;
       }
     }
-    if (content.length > 2000) content = content.slice(0, 1997) + "...";
+    if (content.length > 2000) {
+      content = content.slice(0, 1997).replace(/[\uD800-\uDBFF]$/, "") + "...";
+    }
     await channel.send({ content } as unknown);
   }
 

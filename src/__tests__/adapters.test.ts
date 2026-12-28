@@ -159,6 +159,20 @@ describe("adapter.status()", () => {
   });
 });
 
+describe("DiscordAdapter.send()", () => {
+  it("cuts a long reply without splitting an emoji", async () => {
+    const { DiscordAdapter } = await import("../adapters/discord.js");
+    const adapter = new DiscordAdapter();
+    const send = vi.fn();
+    Object.assign(adapter, {
+      client: { channels: { fetch: async () => ({ send }) } },
+    });
+
+    await adapter.send("c1", { text: "😀".repeat(1500) });
+    expect(send).toHaveBeenCalledWith({ content: `${"😀".repeat(998)}...` });
+  });
+});
+
 describe("adapter.onMessage()", () => {
   it("all adapters accept a message handler without throwing", () => {
     const adapters = getAllAdapters();

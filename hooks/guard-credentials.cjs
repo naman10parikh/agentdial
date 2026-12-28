@@ -10,25 +10,33 @@
  * Input: the hook JSON on stdin. Output: {} to allow, or a deny decision.
  * Test: echo '{"tool_name":"Read","tool_input":{"file_path":"~/.agentdial/auth.json"}}' | node hooks/guard-credentials.cjs
  */
-const GUARDED = /\.agentdial\/(credentials(\/|\b)|(auth|agent)\.json)/;
+const { posix } = require("node:path");
+
+// Capitals do not matter in any pattern here: macOS opens .AgentDial/AUTH.json as the same file.
+const GUARDED = /\.agentdial\/(credentials(\/|\b)|(auth|agent)\.json)/i;
 // Any program can read a file (node, python, a shell redirect), so for Bash the names alone are
 // enough, even when the folder and the file name are apart, as in path.join(home, ".agentdial", "auth.json").
-const FOLDER = /\.agentdial\b/;
-const FILES = /\b(credentials|(auth|agent)\.json)\b/;
+const FOLDER = /\.agentdial\b/i;
+const FILES = /\b(credentials|(auth|agent)\.json)\b/i;
 
-function decide(tool, input) {
+function decide(tool, input, cwd) {
+  // One file has many spellings: "//", "/./", "/x/../", or its bare name for a session inside the folder
+  const here = String(cwd ?? "/");
+  const full = (path) => posix.resolve(here, String(path ?? ""));
   if (["Read", "Edit", "Write"].includes(tool)) {
-    return GUARDED.test(String(input?.file_path ?? "")) ? "a channel credential file" : null;
+    return GUARDED.test(full(input?.file_path)) ? "a channel credential file" : null;
   }
   if (tool === "Grep") {
     // The folder can be named in the path or in the glob
-    return /\.agentdial(\/|$)/.test(String(input?.path ?? "")) || FOLDER.test(String(input?.glob ?? ""))
+    return /\.agentdial(\/|$)/i.test(full(input?.path)) || FOLDER.test(String(input?.glob ?? ""))
       ? "a search of the AgentDial credential folder"
       : null;
   }
   if (tool === "Bash") {
     const cmd = String(input?.command ?? "");
-    return FOLDER.test(cmd) && FILES.test(cmd) ? "a command that names a channel credential file" : null;
+    // Inside credentials/ every .json is a key
+    const named = FILES.test(cmd) || (GUARDED.test(here) && /\.json\b/i.test(cmd));
+    return named && FOLDER.test(`${here} ${cmd}`) ? "a command that names a channel credential file" : null;
   }
   return null;
 }
@@ -43,7 +51,7 @@ process.stdin.on("end", () => {
     process.stdout.write("{}\n");
     return;
   }
-  const what = decide(data.tool_name, data.tool_input);
+  const what = decide(data.tool_name, data.tool_input, data.cwd);
   if (!what) {
     process.stdout.write("{}\n");
     return;

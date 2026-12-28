@@ -56,4 +56,22 @@ describe("SlackAdapter blocks", () => {
       ],
     });
   });
+
+  it("splits a long reply and a long card description into sections, never through an emoji", async () => {
+    const adapter = new SlackAdapter();
+    Object.assign(adapter, { webClient: new FakeWeb() });
+    const long = `a${"😀".repeat(2000)}`;
+    await adapter.send("C1", {
+      text: long,
+      cards: [{ title: "Menu", description: long }],
+    });
+
+    const { blocks } = postMessage.mock.lastCall![0] as {
+      blocks: Array<{ type: string; text: { text: string } }>;
+    };
+    const parts = [`a${"😀".repeat(1499)}`, "😀".repeat(501)];
+    expect(
+      blocks.filter((b) => b.type === "section").map((b) => b.text.text),
+    ).toEqual([...parts, ...parts]);
+  });
 });

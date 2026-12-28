@@ -1,5 +1,5 @@
 import { getCredential } from "../lib/credentials.js";
-import { twilioFetch } from "../lib/twilio.js";
+import { escapeXml, twilioFetch } from "../lib/twilio.js";
 import type {
   ChannelAdapter,
   ChannelConfig,
@@ -83,13 +83,6 @@ export interface TwilioVoicePayload {
   Confidence?: string;
   Digits?: string;
   [key: string]: string | undefined;
-}
-
-function escapeXml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }
 
 // ── Voice Adapter ──

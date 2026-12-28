@@ -26,6 +26,23 @@ describe("startOAuthFlow state check", () => {
     await expect(flow).resolves.toEqual({ code: "real", state: "good-state" });
   });
 
+  it("answers a path that is no address, and keeps waiting", async () => {
+    const port = 8200 + Math.floor(Math.random() * 500);
+    const flow = startOAuthFlow({
+      authorizeUrl: "https://auth.example.com/authorize?state=good-state",
+      port,
+      timeout: 5000,
+    });
+    await new Promise((r) => setTimeout(r, 200));
+
+    const base = `http://127.0.0.1:${String(port)}`;
+    const stray = await fetch(`${base}//`, { signal: AbortSignal.timeout(1000) });
+    expect(stray.status).toBe(404);
+
+    await fetch(`${base}/callback?code=real&state=good-state`);
+    await expect(flow).resolves.toEqual({ code: "real", state: "good-state" });
+  });
+
   it("lets only an error with the state it sent end the login", async () => {
     const port = 8200 + Math.floor(Math.random() * 500);
     const flow = startOAuthFlow({

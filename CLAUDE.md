@@ -41,8 +41,8 @@ claude plugin validate .
 ```
 
 If you added an eval, raise `evals_passed` in `eval/baseline.json`; never lower it to get a pass. A green
-run says nothing about `serve`, the MCP tools, webhook checks or the credential hook, because no test
-covers them. For a change there, add a test, or run the thing and show the output.
+run says nothing about the MCP tools `recipe_*`, `auth_*` and `channel_test`, or the Slack signature check, because
+no test covers them. For a change there, add a test, or run the thing and show the output.
 
 For a bug, first write a test that fails, then fix it. Run one file with
 `npx vitest run src/__tests__/gateway.test.ts`.

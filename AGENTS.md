@@ -41,7 +41,7 @@ In Claude Code: `claude mcp add --transport stdio agentdial -- npx -y -p github:
 | Tool | What it does | Required |
 | --- | --- | --- |
 | `identity_status` | Read the agent's identity from IDENTITY.md: name, tagline, version, channels, gateway. | - |
-| `identity_setup` | Write a new IDENTITY.md over any existing one. The channels list and the written body are lost, and so are the tagline and agent URL unless you pass them again. | name |
+| `identity_setup` | Create or update IDENTITY.md. An update changes only the name, tagline and agent URL you pass. The channels list, the written body and every field you leave out stay. | name |
 | `channel_add` | Add and enable a channel, optionally with credentials. A planned channel (`imessage`, `web`) is not enabled and saves nothing. | channel |
 | `channel_remove` | Disable a channel. | channel |
 | `channel_test` | Report whether credentials are saved for one channel, or all. It does not contact the platform; use `recipe_verify` for that. | - |
@@ -72,7 +72,7 @@ and report; the parent edits.
 | `src/adapters/` | Per-platform inbound and outbound: telegram, discord, slack, twilio-sms, twilio-whatsapp, email (SendGrid), email-agentmail, voice (Twilio), voice-vapi. |
 | `src/recipes/` | Guided per-channel setup flows. |
 | `src/lib/` | gateway, identity, auth, credentials, webhook-validation, tunnel, run-log (observability), memory-index (BM25), sandbox (E2B). |
-| `src/__tests__/`, `eval/` | Unit tests and behavioral evals, all mocked, no outside network. Tests cover the checks in `serve` and `gateway_start`, `send_message`, and the credential hook; the other MCP tools and the Twilio and Slack signature checks have none yet. |
+| `src/__tests__/`, `eval/` | Unit tests and behavioral evals, all mocked, no outside network. Tests cover the checks in `serve`, the Twilio signature, the credential hook and the MCP tools `identity_setup`, `channel_add`, `channel_remove`, `channel_list`, `gateway_start`, `gateway_stop` and `send_message`. The `recipe_*` and `auth_*` tools, `channel_test` and the Slack signature check have none yet. |
 | `identity/` | AgentDial's own SOUL, BRAND, HEARTBEAT and MEMORY. |
 | `memory/`, `brain/` | Long-term memory (`MEMORY.md`, append-only `LEARNINGS.md`) and the Obsidian knowledge graph (hub: `brain/MOC - agentdial.md`). |
 | `skills/`, `hooks/`, `.claude/` | Skills, the plugin's hooks, and the maintainer harness (rules, skills, agents, hooks, settings). |

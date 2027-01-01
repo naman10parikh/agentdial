@@ -25,14 +25,14 @@ Telegram, Discord and Slack need no payment details.
 | `setup [--file IDENTITY.md]` | Interactive wizard: create the identity and pick channels. |
 | `quickstart` | From an API key to a live agent in one guided flow. |
 | `channels add\|remove\|list\|test <channel>` | Manage one channel's configuration and check it. |
-| `recipes`, `recipes run <channel>`, `recipes verify` | Guided per-platform setup, with a check at the end. |
+| `recipes`, `recipes run <channel>`, `recipes verify` | Print a platform's setup steps and check what `channels add` saved. |
 | `serve [-p 3141] [-a <agent-url>] [--tunnel]` | Run the gateway. `--tunnel` opens a public HTTPS address for webhooks. |
-| `status [--json]` | Show every channel's state. |
+| `status [--json]` | Show each configured channel's state. |
 | `test [-c <channel>] [-m <text>]` | Send one message to the agent backend and print the reply. It uses no channel or webhook. With no saved agent URL it calls the model API if a key is set, which costs money. A backend failure still exits 0. |
 | `voice setup`, `voice test -n <phone>` | Configure the Twilio voice channel, then check its saved credentials. `voice test` places no call, even with `-n`. |
-| `login`, `logout`, `whoami` | The optional AgentDial account (managed channels). |
+| `login`, `logout`, `whoami` | The optional AgentDial account (managed channels). With Twilio master credentials in the environment, a first `login` buys a phone number without asking. Get a person's yes first, or pass `--skip-provision`. |
 | `mcp-serve` | Start the MCP server (same as the `agentdial-mcp` bin). |
-| `memory-search <query> [--json]` | Search this repository's own knowledge with BM25 (memory, brain, docs). |
+| `memory-search <query> [--json]` | Search memory, brain and docs with BM25. Use a clone's `node dist/index.js`: an installed copy has only the README. |
 | `sandbox-run "<command>" [--json]` | Run untrusted code in an E2B microVM, never on the host. Needs `E2B_API_KEY`. |
 
 **MCP server.** `npx -y -p github:naman10parikh/agentdial agentdial-mcp` speaks JSON-RPC over stdio.
@@ -40,8 +40,8 @@ In Claude Code: `claude mcp add --transport stdio agentdial -- npx -y -p github:
 
 | Tool | What it does | Required |
 | --- | --- | --- |
-| `identity_status` | Read the agent's identity from IDENTITY.md: name, tagline, version, channels, gateway. | - |
-| `identity_setup` | Create or update IDENTITY.md. An update changes only the name, tagline and agent URL you pass. The channels list, the written body and every field you leave out stay. | name |
+| `identity_status` | Read the agent's name, tagline, version and channels from IDENTITY.md, and the gateway settings from the saved config. | - |
+| `identity_setup` | Create or update IDENTITY.md. An update changes only the name, tagline and agent URL you pass. The channels list, the written body and every field you leave out stay. Front matter comments and custom channel keys are lost. | name |
 | `channel_add` | Add and enable a channel, optionally with credentials. A planned channel (`imessage`, `web`) is not enabled and saves nothing. | channel |
 | `channel_remove` | Disable a channel. | channel |
 | `channel_test` | Report whether credentials are saved for one channel, or all. It does not contact the platform; use `recipe_verify` for that. | - |
@@ -49,8 +49,8 @@ In Claude Code: `claude mcp add --transport stdio agentdial -- npx -y -p github:
 | `gateway_start` | Start the gateway on a port, on this machine only (127.0.0.1); needs an agent URL. It refuses a webhook whose channel secret is missing or wrong. For Twilio and Vapi use `agentdial serve`. | - |
 | `gateway_stop` | Stop the gateway. | - |
 | `recipe_list` | List the setup recipes with friction tier, cost, steps and status. | - |
-| `recipe_run` | Run one channel's recipe; returns the manual steps left. | channel |
-| `recipe_verify` | Check every configured channel against its platform's API. | - |
+| `recipe_run` | Run one channel's recipe; returns all its manual steps, done or not. | channel |
+| `recipe_verify` | Check every configured channel with its API (email: only SendGrid, voice: only Twilio). | - |
 | `auth_status`, `auth_login`, `auth_logout` | The optional AgentDial account session. | - |
 | `auth_provision` | Provision managed channels for a signed-in user. With Twilio master credentials in the environment it creates a sub-account and buys a phone number, with no confirmation. That costs money, so get a person's yes first, or pass `skip_phone`. | agent_name |
 | `send_message` | Format text for a channel and return the payload. It does not deliver the message yet, so it returns `ok: false` and `delivered: false`. | channel, to, text |
@@ -72,7 +72,7 @@ and report; the parent edits.
 | `src/adapters/` | Per-platform inbound and outbound: telegram, discord, slack, twilio-sms, twilio-whatsapp, email (SendGrid), email-agentmail, voice (Twilio), voice-vapi. |
 | `src/recipes/` | Guided per-channel setup flows. |
 | `src/lib/` | gateway, identity, auth, credentials, webhook-validation, tunnel, run-log (observability), memory-index (BM25), sandbox (E2B). |
-| `src/__tests__/`, `eval/` | Unit tests and behavioral evals, all mocked, no outside network. Tests cover the checks in `serve`, the Twilio signature, the credential hook and the MCP tools `identity_setup`, `channel_add`, `channel_remove`, `channel_list`, `gateway_start`, `gateway_stop` and `send_message`. The `recipe_*` and `auth_*` tools, `channel_test` and the Slack signature check have none yet. |
+| `src/__tests__/`, `eval/` | Unit tests and behavioral evals, all mocked, no outside network. Tests cover the checks in `serve`, the Twilio signature, the credential hook and the MCP tools `identity_setup`, `channel_add`, `channel_remove`, `channel_list`, `gateway_start`, `gateway_stop` and `send_message`. The `recipe_*` and `auth_*` tools, `identity_status`, `channel_test` and the Slack signature check have none yet. |
 | `identity/` | AgentDial's own SOUL, BRAND, HEARTBEAT and MEMORY. |
 | `memory/`, `brain/` | Long-term memory (`MEMORY.md`, append-only `LEARNINGS.md`) and the Obsidian knowledge graph (hub: `brain/MOC - agentdial.md`). |
 | `skills/`, `hooks/`, `.claude/` | Skills, the plugin's hooks, and the maintainer harness (rules, skills, agents, hooks, settings). |
@@ -110,7 +110,7 @@ release level: `feat(channel): <name>`, `feat(adapter): <platform>`, `feat(skill
 - Never turn off webhook signature validation (Twilio HMAC-SHA1, Slack HMAC-SHA256 with replay
   protection, Telegram secret token, Svix for AgentMail, `x-vapi-secret` for Vapi). A signed webhook whose
   secret is not saved gets a 403. `serve --tunnel` makes and registers Telegram's `webhook_secret`. No setup
-  flow asks for Slack's `signing_secret`, AgentMail's `agentmail_webhook_secret` (under `email`) or
+  flow saves Slack's `signing_secret`, AgentMail's `agentmail_webhook_secret` (under `email`) or
   `vapi_webhook_secret` (under `voice`): save them as `channel_add` credentials.
 - `POST /message`, and any webhook with no platform signature, needs `Authorization: Bearer <token>` with the
   value of `AGENTDIAL_GATEWAY_TOKEN`. With no token set, only a direct call from the same machine is let in,
@@ -127,4 +127,4 @@ The maintainer harness is in `.claude/`. `rules/core.md` loads in every chat; th
 for matching files. `skills/` holds maintainer skills, separate from the product's own in the root
 [`skills/`](skills/). `settings.json` wires the hooks.
 
-Smaller models: remove the claudeMdExcludes line in .claude/settings.json to load .claude/rules/steps/.
+Smaller models: read the files in `.claude/rules/steps/` before you start. Do not edit `.claude/settings.json` for this: it also wires the guards.

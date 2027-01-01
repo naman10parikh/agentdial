@@ -72,7 +72,7 @@ and report; the parent edits.
 | `src/adapters/` | Per-platform inbound and outbound: telegram, discord, slack, twilio-sms, twilio-whatsapp, email (SendGrid), email-agentmail, voice (Twilio), voice-vapi. |
 | `src/recipes/` | Guided per-channel setup flows. |
 | `src/lib/` | gateway, identity, auth, credentials, webhook-validation, tunnel, run-log (observability), memory-index (BM25), sandbox (E2B). |
-| `src/__tests__/`, `eval/` | Unit tests and behavioral evals, all mocked, no outside network. Tests cover the checks in `serve`, the Twilio signature, the credential hook and the MCP tools `identity_setup`, `channel_add`, `channel_remove`, `channel_list`, `gateway_start`, `gateway_stop` and `send_message`. The `recipe_*` and `auth_*` tools, `identity_status`, `channel_test` and the Slack signature check have none yet. |
+| `src/__tests__/`, `eval/` | Unit tests and behavioral evals, all mocked, no outside network. Tests cover the checks in `serve`, the Twilio signature, the credential hook and the MCP tools `identity_setup`, `channel_add`, `channel_remove`, `channel_list`, `gateway_start` and `send_message`. The `recipe_*` and `auth_*` tools, `identity_status`, `channel_test`, `gateway_stop` (called only to clean up) and the Slack signature check have none yet. |
 | `identity/` | AgentDial's own SOUL, BRAND, HEARTBEAT and MEMORY. |
 | `memory/`, `brain/` | Long-term memory (`MEMORY.md`, append-only `LEARNINGS.md`) and the Obsidian knowledge graph (hub: `brain/MOC - agentdial.md`). |
 | `skills/`, `hooks/`, `.claude/` | Skills, the plugin's hooks, and the maintainer harness (rules, skills, agents, hooks, settings). |

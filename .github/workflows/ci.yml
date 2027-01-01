@@ -27,6 +27,8 @@ jobs:
       - run: node dist/index.js --help
       - run: node dist/index.js status
       - run: node dist/index.js channels list
+      - name: Tests of the guards in .claude/hooks
+        run: node --test .claude/hooks/check-guards.mjs
 
   publish-check:
     runs-on: ubuntu-latest
